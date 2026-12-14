@@ -32,7 +32,7 @@ PlasmoidItem {
 
     property bool pomoActive: false
     property bool pomoRunning: false
-    property int pomoRemainingSec: 1500
+    property int pomoRemainingSec: (Plasmoid.configuration.pomodoroMinutes || 25) * 60
 
     readonly property var daysEs: ["DOMINGO", "LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO"]
     readonly property var monthsEs: ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
@@ -100,8 +100,13 @@ PlasmoidItem {
     }
 
     function togglePomodoro() {
-        if (!pomoActive) { pomoActive = true; pomoRunning = true; pomoRemainingSec = pomoMinutes * 60; }
-        else { pomoRunning = !pomoRunning; }
+        if (!pomoActive || pomoRemainingSec <= 0) {
+            pomoActive = true;
+            pomoRunning = true;
+            pomoRemainingSec = pomoMinutes * 60;
+        } else {
+            pomoRunning = !pomoRunning;
+        }
         updateClock();
     }
 
@@ -135,7 +140,8 @@ PlasmoidItem {
             timeText = "—  " + String(h).padStart(2, "0") + ":" + m + (showSeconds ? ":" + s : "") + " " + ampm + "  —";
         }
     }
-    Component.onCompleted: { updateClock(); fetchWeather(); }
+    Component.onCompleted: { pomoRemainingSec = pomoMinutes * 60; updateClock(); fetchWeather(); }
+    onPomoMinutesChanged: { if (!pomoRunning) { pomoRemainingSec = pomoMinutes * 60; updateClock(); } }
     onCityNameChanged: { cachedLat = NaN; cachedLon = NaN; fetchWeather(); }
     onShowWeatherChanged: { if (showWeather) fetchWeather(); else weatherBadge = ""; updateClock(); }
     onStencilStyleChanged: dayCanvas.requestPaint()
@@ -387,11 +393,23 @@ PlasmoidItem {
 
                 MouseArea {
                     anchors.fill: parent
+                    anchors.margins: -10
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: function(mouse) {
                         if (mouse.button === Qt.RightButton || mouse.modifiers & Qt.ShiftModifier) root.resetPomodoro();
                         else root.togglePomodoro();
+                    }
+                    onDoubleClicked: root.resetPomodoro()
+                    onWheel: function(wheel) {
+                        if (!root.pomoActive) {
+                            root.pomoActive = true;
+                            root.pomoRunning = false;
+                            root.pomoRemainingSec = root.pomoMinutes * 60;
+                        }
+                        const delta = wheel.angleDelta.y > 0 ? 60 : -60;
+                        root.pomoRemainingSec = Math.max(60, Math.min(7200, root.pomoRemainingSec + delta));
+                        root.updateClock();
                     }
                 }
             }

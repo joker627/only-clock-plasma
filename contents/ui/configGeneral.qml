@@ -3,18 +3,20 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
+
 KCM.SimpleKCM {
     property alias cfg_use24Hour: hour24Check.checked
     property alias cfg_showSeconds: secCheck.checked
     property alias cfg_stencilStyle: stencilCheck.checked
     property alias cfg_autoScale: autoScaleCheck.checked
-    property alias cfg_dayScale: sizeSpin.value
+    property int cfg_dayScale: 68
     property alias cfg_textColor: colorField.text
     property string cfg_alignmentMode: "center"
     property alias cfg_showWeather: weatherCheck.checked
     property alias cfg_cityName: cityField.text
-    property alias cfg_pomodoroMinutes: pomoSpin.value
+    property int cfg_pomodoroMinutes: 25
     property alias cfg_showMusicPulse: pulseCheck.checked
+
     Kirigami.FormLayout {
         QQC2.ComboBox {
             Kirigami.FormData.label: "Alineación:"
@@ -24,12 +26,25 @@ KCM.SimpleKCM {
         }
         QQC2.CheckBox { id: stencilCheck; Kirigami.FormData.label: "Tipografía:"; text: "Cortes geométricos estilo Modern Clock" }
         QQC2.CheckBox { id: autoScaleCheck; Kirigami.FormData.label: "Escalado:"; text: "Ajustar tamaño automáticamente al estirar" }
-        QQC2.SpinBox { id: sizeSpin; enabled: !autoScaleCheck.checked; Kirigami.FormData.label: "Tamaño manual (px):"; from: 32; to: 140; stepSize: 4 }
+        QQC2.SpinBox {
+            id: sizeSpin
+            enabled: !autoScaleCheck.checked
+            Kirigami.FormData.label: "Tamaño manual (px):"
+            from: 32; to: 140; stepSize: 4
+            value: cfg_dayScale
+            onValueModified: cfg_dayScale = value
+        }
         QQC2.CheckBox { id: hour24Check; Kirigami.FormData.label: "Formato:"; text: "Usar 24 horas" }
         QQC2.CheckBox { id: secCheck; Kirigami.FormData.label: "Segundos:"; text: "Mostrar segundos" }
         QQC2.CheckBox { id: weatherCheck; Kirigami.FormData.label: "Clima:"; text: "Mostrar clima junto a la fecha" }
         QQC2.TextField { id: cityField; enabled: weatherCheck.checked; Kirigami.FormData.label: "Ciudad (Open-Meteo):"; placeholderText: "Valledupar" }
-        QQC2.SpinBox { id: pomoSpin; Kirigami.FormData.label: "Pomodoro (min):"; from: 5; to: 90; stepSize: 5 }
+        QQC2.SpinBox {
+            id: pomoSpin
+            Kirigami.FormData.label: "Pomodoro (min):"
+            from: 1; to: 120; stepSize: 1; editable: true
+            value: cfg_pomodoroMinutes
+            onValueModified: cfg_pomodoroMinutes = value
+        }
         QQC2.CheckBox { id: pulseCheck; Kirigami.FormData.label: "Música:"; text: "Pulso MPRIS al reproducir audio" }
         RowLayout {
             Kirigami.FormData.label: "Color:"
