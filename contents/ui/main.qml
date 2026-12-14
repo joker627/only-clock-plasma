@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
-import org.kde.kirigami as Kirigami
+import org.kde.notification
 import org.kde.plasma.private.mpris as Mpris
 PlasmoidItem {
     id: root
@@ -14,6 +14,7 @@ PlasmoidItem {
     readonly property bool autoScale: Plasmoid.configuration.autoScale !== undefined ? Plasmoid.configuration.autoScale : true
     readonly property int manualDaySize: Plasmoid.configuration.dayScale || 68
     readonly property color mainColor: Plasmoid.configuration.textColor || "#FFFFFF"
+    readonly property string alignMode: Plasmoid.configuration.alignmentMode || "center"
     readonly property bool showWeather: Plasmoid.configuration.showWeather !== undefined ? Plasmoid.configuration.showWeather : true
     readonly property string cityName: Plasmoid.configuration.cityName || "Valledupar"
     readonly property int pomoMinutes: Plasmoid.configuration.pomodoroMinutes || 25
@@ -22,7 +23,6 @@ PlasmoidItem {
     property string dateText: ""
     property string timeText: ""
     property string weatherBadge: ""
-    property string lastWeatherCity: ""
     property bool pomoActive: false
     property bool pomoRunning: false
     property int pomoRemainingSec: 1500
@@ -30,6 +30,16 @@ PlasmoidItem {
     readonly property var monthsEs: ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
     Mpris.Mpris2Model { id: mprisModel }
     readonly property bool isMusicPlaying: mprisModel.currentPlayer && mprisModel.currentPlayer.playbackStatus === Mpris.PlaybackStatus.Playing
+    Notification { id: pomoNotify; componentName: "plasma_workspace"; eventId: "notification"; title: "Only Clock ES — Pomodoro"; text: "¡Sesión de enfoque completada!" }
+    function weatherLabel(code) {
+        if (code === 0) return "DESPEJADO";
+        if (code <= 3) return "NUBLADO";
+        if (code <= 48) return "NIEBLA";
+        if (code <= 67) return "LLUVIA";
+        if (code <= 77) return "NIEVE";
+        if (code <= 82) return "CHUBASCOS";
+        return "TORMENTA";
+    }
     function fetchWeather() {
         if (!showWeather || !cityName.trim()) { weatherBadge = ""; return; }
         const geoXhr = new XMLHttpRequest();
@@ -39,14 +49,13 @@ PlasmoidItem {
                 try {
                     const g = JSON.parse(geoXhr.responseText);
                     if (g.results && g.results.length > 0) {
-                        const lat = g.results[0].latitude; const lon = g.results[0].longitude;
                         const wXhr = new XMLHttpRequest();
-                        wXhr.open("GET", "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&current_weather=true");
+                        wXhr.open("GET", "https://api.open-meteo.com/v1/forecast?latitude=" + g.results[0].latitude + "&longitude=" + g.results[0].longitude + "&current_weather=true");
                         wXhr.onreadystatechange = function() {
                             if (wXhr.readyState === XMLHttpRequest.DONE && wXhr.status === 200) {
                                 try {
                                     const w = JSON.parse(wXhr.responseText);
-                                    if (w.current_weather) { weatherBadge = "  •  " + Math.round(w.current_weather.temperature) + "°C"; }
+                                    if (w.current_weather) { weatherBadge = "  •  " + Math.round(w.current_weather.temperature) + "°C " + weatherLabel(w.current_weather.weathercode); }
                                 } catch (e) {}
                             }
                         };
@@ -67,10 +76,12 @@ PlasmoidItem {
         const now = new Date();
         const newDay = daysEs[now.getDay()];
         if (newDay !== dayText) { dayText = newDay; dayCanvas.requestPaint(); }
-        const d = String(now.getDate()).padStart(2, "0");
-        dateText = d + " " + monthsEs[now.getMonth()] + " " + now.getFullYear() + (showWeather ? weatherBadge : "");
+        dateText = String(now.getDate()).padStart(2, "0") + " " + monthsEs[now.getMonth()] + " " + now.getFullYear() + (showWeather ? weatherBadge : "");
         if (pomoActive) {
-            if (pomoRunning && pomoRemainingSec > 0) { pomoRemainingSec -= 1; }
+            if (pomoRunning && pomoRemainingSec > 0) {
+                pomoRemainingSec -= 1;
+                if (pomoRemainingSec === 0) { pomoRunning = false; pomoNotify.sendEvent(); }
+            }
             const pm = String(Math.floor(pomoRemainingSec / 60)).padStart(2, "0");
             const ps = String(pomoRemainingSec % 60).padStart(2, "0");
             timeText = pomoRemainingSec === 0 ? "-  ¡TIEMPO COMPLETADO!  -" : ("-  POMODORO " + pm + ":" + ps + (pomoRunning ? "" : " (PAUSA)") + "  -");
@@ -94,29 +105,29 @@ PlasmoidItem {
         Layout.minimumWidth: 340; Layout.minimumHeight: 150
         Layout.preferredWidth: 580; Layout.preferredHeight: 220
         readonly property int effectiveDaySize: root.autoScale ? Math.max(32, Math.min(130, Math.round(Math.min(width / 8.2, height * 0.42)))) : root.manualDaySize
+        readonly property int itemAlign: root.alignMode === "left" ? Qt.AlignLeft : (root.alignMode === "right" ? Qt.AlignRight : Qt.AlignHCenter)
         onEffectiveDaySizeChanged: dayCanvas.requestPaint()
-        Column {
-            anchors.centerIn: parent
+        ColumnLayout {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: root.alignMode === "left" ? parent.left : undefined
+            anchors.right: root.alignMode === "right" ? parent.right : undefined
+            anchors.horizontalCenter: root.alignMode === "center" ? parent.horizontalCenter : undefined
             spacing: Math.max(6, Math.round(container.effectiveDaySize * 0.11))
             Canvas {
                 id: dayCanvas
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.max(320, root.dayText.length * container.effectiveDaySize * 0.94)
-                height: container.effectiveDaySize * 1.25
+                Layout.alignment: container.itemAlign
+                Layout.preferredWidth: Math.max(320, root.dayText.length * container.effectiveDaySize * 0.94)
+                Layout.preferredHeight: container.effectiveDaySize * 1.25
                 onPaint: {
-                    const ctx = getContext("2d");
-                    ctx.clearRect(0, 0, width, height);
+                    const ctx = getContext("2d"); ctx.clearRect(0, 0, width, height);
                     if (!root.dayText) return;
-                    const fSize = container.effectiveDaySize;
-                    ctx.save();
+                    const fSize = container.effectiveDaySize; ctx.save();
                     ctx.font = "700 " + fSize + "px \"Noto Sans\", \"Inter\", sans-serif";
                     ctx.textAlign = "center"; ctx.textBaseline = "middle";
                     ctx.shadowColor = "rgba(0, 0, 0, 0.65)"; ctx.shadowBlur = 12; ctx.shadowOffsetY = 3;
                     ctx.fillStyle = root.mainColor.toString();
-                    const chars = root.dayText.split("");
-                    const step = fSize * 0.88;
-                    const startX = (width - (chars.length - 1) * step) / 2;
-                    const cy = height / 2;
+                    const chars = root.dayText.split(""); const step = fSize * 0.88;
+                    const startX = (width - (chars.length - 1) * step) / 2; const cy = height / 2;
                     for (let i = 0; i < chars.length; i++) { ctx.fillText(chars[i], startX + i * step, cy); }
                     if (root.stencilStyle) {
                         ctx.shadowColor = "transparent"; ctx.globalCompositeOperation = "destination-out";
@@ -132,15 +143,14 @@ PlasmoidItem {
                 }
             }
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
+                Layout.alignment: container.itemAlign
                 text: root.dateText; color: root.mainColor
                 font.pixelSize: Math.max(12, Math.round(container.effectiveDaySize * 0.24))
                 font.weight: Font.Bold; font.letterSpacing: 3.8
                 style: Text.Outline; styleColor: "#88000000"
             }
             Text {
-                id: timeLabel
-                anchors.horizontalCenter: parent.horizontalCenter
+                Layout.alignment: container.itemAlign
                 text: root.timeText
                 color: root.pomoActive ? (root.pomoRemainingSec === 0 ? "#F43F5E" : "#38BDF8") : root.mainColor
                 font.pixelSize: Math.max(12, Math.round(container.effectiveDaySize * 0.23))
@@ -153,9 +163,8 @@ PlasmoidItem {
                 }
             }
             Row {
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 5
-                visible: root.showMusicPulse && root.isMusicPlaying
+                Layout.alignment: container.itemAlign
+                spacing: 5; visible: root.showMusicPulse && root.isMusicPlaying
                 Repeater {
                     model: 5
                     delegate: Rectangle {

@@ -10,23 +10,30 @@ KCM.SimpleKCM {
     property alias cfg_autoScale: autoScaleCheck.checked
     property alias cfg_dayScale: sizeSpin.value
     property alias cfg_textColor: colorField.text
+    property string cfg_alignmentMode: "center"
     property alias cfg_showWeather: weatherCheck.checked
     property alias cfg_cityName: cityField.text
     property alias cfg_pomodoroMinutes: pomoSpin.value
     property alias cfg_showMusicPulse: pulseCheck.checked
     Kirigami.FormLayout {
+        QQC2.ComboBox {
+            Kirigami.FormData.label: "Alineación:"
+            model: ["Centro", "Izquierda", "Derecha"]
+            currentIndex: cfg_alignmentMode === "left" ? 1 : (cfg_alignmentMode === "right" ? 2 : 0)
+            onActivated: cfg_alignmentMode = currentIndex === 1 ? "left" : (currentIndex === 2 ? "right" : "center")
+        }
         QQC2.CheckBox { id: stencilCheck; Kirigami.FormData.label: "Tipografía:"; text: "Cortes geométricos estilo Modern Clock" }
-        QQC2.CheckBox { id: autoScaleCheck; Kirigami.FormData.label: "Escalado:"; text: "Ajustar tamaño automáticamente al estirar el widget" }
+        QQC2.CheckBox { id: autoScaleCheck; Kirigami.FormData.label: "Escalado:"; text: "Ajustar tamaño automáticamente al estirar" }
         QQC2.SpinBox { id: sizeSpin; enabled: !autoScaleCheck.checked; Kirigami.FormData.label: "Tamaño manual (px):"; from: 32; to: 140; stepSize: 4 }
-        QQC2.CheckBox { id: hour24Check; Kirigami.FormData.label: "Formato de hora:"; text: "Usar formato 24 horas" }
+        QQC2.CheckBox { id: hour24Check; Kirigami.FormData.label: "Formato:"; text: "Usar 24 horas" }
         QQC2.CheckBox { id: secCheck; Kirigami.FormData.label: "Segundos:"; text: "Mostrar segundos" }
-        QQC2.CheckBox { id: weatherCheck; Kirigami.FormData.label: "Clima:"; text: "Mostrar temperatura junto a la fecha" }
-        QQC2.TextField { id: cityField; enabled: weatherCheck.checked; Kirigami.FormData.label: "Ciudad (Open-Meteo):"; placeholderText: "Ej: Valledupar, Bogotá, Madrid" }
-        QQC2.SpinBox { id: pomoSpin; Kirigami.FormData.label: "Duración Pomodoro (min):"; from: 5; to: 90; stepSize: 5 }
-        QQC2.CheckBox { id: pulseCheck; Kirigami.FormData.label: "Música MPRIS:"; text: "Mostrar pulso sutil al reproducir música" }
+        QQC2.CheckBox { id: weatherCheck; Kirigami.FormData.label: "Clima:"; text: "Mostrar clima junto a la fecha" }
+        QQC2.TextField { id: cityField; enabled: weatherCheck.checked; Kirigami.FormData.label: "Ciudad (Open-Meteo):"; placeholderText: "Valledupar" }
+        QQC2.SpinBox { id: pomoSpin; Kirigami.FormData.label: "Pomodoro (min):"; from: 5; to: 90; stepSize: 5 }
+        QQC2.CheckBox { id: pulseCheck; Kirigami.FormData.label: "Música:"; text: "Pulso MPRIS al reproducir audio" }
         RowLayout {
-            Kirigami.FormData.label: "Color del texto:"
-            QQC2.TextField { id: colorField; implicitWidth: 100; placeholderText: "#FFFFFF" }
+            Kirigami.FormData.label: "Color:"
+            QQC2.TextField { id: colorField; implicitWidth: 100 }
             Repeater {
                 model: ["#FFFFFF", "#38BDF8", "#A855F7", "#34D399", "#F43F5E"]
                 delegate: QQC2.ToolButton {
