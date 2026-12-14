@@ -13,8 +13,9 @@ KCM.SimpleKCM {
     property alias cfg_textColor: colorField.text
     property string cfg_alignmentMode: "center"
     property alias cfg_showWeather: weatherCheck.checked
+    property alias cfg_showCityName: showCityCheck.checked
     property alias cfg_cityName: cityField.text
-    property int cfg_pomodoroMinutes: 25
+    property alias cfg_showBattery: batteryCheck.checked
     property alias cfg_showMusicPulse: pulseCheck.checked
 
     Kirigami.FormLayout {
@@ -24,7 +25,7 @@ KCM.SimpleKCM {
             currentIndex: cfg_alignmentMode === "left" ? 1 : (cfg_alignmentMode === "right" ? 2 : 0)
             onActivated: cfg_alignmentMode = currentIndex === 1 ? "left" : (currentIndex === 2 ? "right" : "center")
         }
-        QQC2.CheckBox { id: stencilCheck; Kirigami.FormData.label: "Tipografía:"; text: "Cortes geométricos estilo Modern Clock" }
+        QQC2.CheckBox { id: stencilCheck; Kirigami.FormData.label: "Tipografía:"; text: "Cortes geométricos estilo Anurati" }
         QQC2.CheckBox { id: autoScaleCheck; Kirigami.FormData.label: "Escalado:"; text: "Ajustar tamaño automáticamente al estirar" }
         QQC2.SpinBox {
             id: sizeSpin
@@ -36,15 +37,10 @@ KCM.SimpleKCM {
         }
         QQC2.CheckBox { id: hour24Check; Kirigami.FormData.label: "Formato:"; text: "Usar 24 horas" }
         QQC2.CheckBox { id: secCheck; Kirigami.FormData.label: "Segundos:"; text: "Mostrar segundos" }
-        QQC2.CheckBox { id: weatherCheck; Kirigami.FormData.label: "Clima:"; text: "Mostrar clima junto a la fecha" }
+        QQC2.CheckBox { id: weatherCheck; Kirigami.FormData.label: "Clima:"; text: "Mostrar clima debajo de la hora" }
+        QQC2.CheckBox { id: showCityCheck; enabled: weatherCheck.checked; Kirigami.FormData.label: "Ubicación:"; text: "Mostrar nombre de la ciudad" }
         QQC2.TextField { id: cityField; enabled: weatherCheck.checked; Kirigami.FormData.label: "Ciudad (Open-Meteo):"; placeholderText: "Valledupar" }
-        QQC2.SpinBox {
-            id: pomoSpin
-            Kirigami.FormData.label: "Pomodoro (min):"
-            from: 1; to: 120; stepSize: 1; editable: true
-            value: cfg_pomodoroMinutes
-            onValueModified: cfg_pomodoroMinutes = value
-        }
+        QQC2.CheckBox { id: batteryCheck; Kirigami.FormData.label: "Batería:"; text: "Mostrar porcentaje (solo si hay batería)" }
         QQC2.CheckBox { id: pulseCheck; Kirigami.FormData.label: "Música:"; text: "Pulso MPRIS al reproducir audio" }
         RowLayout {
             Kirigami.FormData.label: "Color:"

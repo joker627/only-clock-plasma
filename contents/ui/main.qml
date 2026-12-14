@@ -2,12 +2,14 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
-import org.kde.notification
+import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.mpris as Mpris
+import org.kde.plasma.plasma5support as Plasma5Support
 
 PlasmoidItem {
     id: root
-    preferredRepresentation: fullRepresentation
+    readonly property bool inPanel: Plasmoid.formFactor === PlasmaCore.Types.Horizontal || Plasmoid.formFactor === PlasmaCore.Types.Vertical
+    preferredRepresentation: inPanel ? compactRepresentation : fullRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
 
     readonly property bool use24Hour: Plasmoid.configuration.use24Hour || false
@@ -18,36 +20,72 @@ PlasmoidItem {
     readonly property color mainColor: Plasmoid.configuration.textColor || "#FFFFFF"
     readonly property string alignMode: Plasmoid.configuration.alignmentMode || "center"
     readonly property bool showWeather: Plasmoid.configuration.showWeather !== undefined ? Plasmoid.configuration.showWeather : true
+    readonly property bool showCityName: Plasmoid.configuration.showCityName !== undefined ? Plasmoid.configuration.showCityName : true
     readonly property string cityName: Plasmoid.configuration.cityName || "Valledupar"
-    readonly property int pomoMinutes: Plasmoid.configuration.pomodoroMinutes || 25
+    readonly property bool showBattery: Plasmoid.configuration.showBattery !== undefined ? Plasmoid.configuration.showBattery : true
     readonly property bool showMusicPulse: Plasmoid.configuration.showMusicPulse !== undefined ? Plasmoid.configuration.showMusicPulse : true
 
     property string dayText: ""
+    property string shortDayText: ""
+    property string dayNumText: ""
     property string dateText: ""
     property string timeText: ""
-    property string weatherBadge: ""
+    property string compactTimeText: ""
+    property string weatherLine: ""
+    property string batteryBadge: ""
+    property bool copiedNotice: false
+    property bool weatherRefreshing: false
+
     property real cachedLat: NaN
     property real cachedLon: NaN
     property string cachedCityQuery: ""
 
-    property bool pomoActive: false
-    property bool pomoRunning: false
-    property int pomoRemainingSec: (Plasmoid.configuration.pomodoroMinutes || 25) * 60
-
     readonly property var daysEs: ["DOMINGO", "LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO"]
+    readonly property var shortDaysEs: ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]
     readonly property var monthsEs: ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
 
     Mpris.Mpris2Model { id: mprisModel }
     readonly property bool isMusicPlaying: mprisModel.currentPlayer && mprisModel.currentPlayer.playbackStatus === Mpris.PlaybackStatus.Playing
 
-    Notification {
-        id: pomoNotify
-        componentName: "plasma_workspace"
-        eventId: "notification"
-        title: "Only Clock ES — Pomodoro"
-        text: "¡Sesión de enfoque completada!"
+    TextEdit {
+        id: clipboardHelper
+        visible: false
     }
 
+    Timer {
+        id: copiedTimer
+        interval: 1200
+        onTriggered: root.copiedNotice = false
+    }
+
+    function copyDateTime() {
+        const cleanTime = compactTimeText;
+        clipboardHelper.text = dateText + " • " + cleanTime;
+        clipboardHelper.selectAll();
+        clipboardHelper.copy();
+        copiedNotice = true;
+        copiedTimer.restart();
+    }
+
+    Plasma5Support.DataSource {
+        id: batterySource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            const out = (data["stdout"] || "").trim();
+            if (out && !isNaN(parseInt(out))) {
+                root.batteryBadge = "BAT " + parseInt(out) + "%";
+            } else {
+                root.batteryBadge = "";
+            }
+            disconnectSource(sourceName);
+        }
+    }
+
+    function checkBattery() {
+        if (!showBattery) { batteryBadge = ""; return; }
+        batterySource.connectSource("cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n 1");
+    }
     function weatherLabel(code) {
         if (code === 0) return "DESPEJADO";
         if (code <= 3) return "NUBLADO";
@@ -57,18 +95,22 @@ PlasmoidItem {
         if (code <= 82) return "CHUBASCOS";
         return "TORMENTA";
     }
+
     function requestForecast(lat, lon) {
         const wXhr = new XMLHttpRequest();
         wXhr.open("GET", "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&current_weather=true");
         wXhr.onreadystatechange = function() {
-            if (wXhr.readyState === XMLHttpRequest.DONE && wXhr.status === 200) {
-                try {
-                    const w = JSON.parse(wXhr.responseText);
-                    if (w.current_weather) {
-                        weatherBadge = "  •  " + Math.round(w.current_weather.temperature) + "°C " + weatherLabel(w.current_weather.weathercode);
-                        updateClock();
-                    }
-                } catch (e) {}
+            if (wXhr.readyState === XMLHttpRequest.DONE) {
+                weatherRefreshing = false;
+                if (wXhr.status === 200) {
+                    try {
+                        const w = JSON.parse(wXhr.responseText);
+                        if (w.current_weather) {
+                            const base = Math.round(w.current_weather.temperature) + "°C " + weatherLabel(w.current_weather.weathercode);
+                            weatherLine = showCityName ? (base + "  •  " + cityName.trim().toUpperCase()) : base;
+                        }
+                    } catch (e) {}
+                }
             }
         };
         wXhr.send();
@@ -76,7 +118,8 @@ PlasmoidItem {
 
     function fetchWeather() {
         const q = cityName.trim();
-        if (!showWeather || !q) { weatherBadge = ""; return; }
+        if (!showWeather || !q) { weatherLine = ""; return; }
+        weatherRefreshing = true;
         if (!isNaN(cachedLat) && !isNaN(cachedLon) && cachedCityQuery === q.toLowerCase()) {
             requestForecast(cachedLat, cachedLon);
             return;
@@ -84,80 +127,100 @@ PlasmoidItem {
         const geoXhr = new XMLHttpRequest();
         geoXhr.open("GET", "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(q) + "&count=1&language=es");
         geoXhr.onreadystatechange = function() {
-            if (geoXhr.readyState === XMLHttpRequest.DONE && geoXhr.status === 200) {
-                try {
-                    const g = JSON.parse(geoXhr.responseText);
-                    if (g.results && g.results.length > 0) {
-                        cachedLat = g.results[0].latitude;
-                        cachedLon = g.results[0].longitude;
-                        cachedCityQuery = q.toLowerCase();
-                        requestForecast(cachedLat, cachedLon);
-                    }
-                } catch (e) {}
+            if (geoXhr.readyState === XMLHttpRequest.DONE) {
+                if (geoXhr.status === 200) {
+                    try {
+                        const g = JSON.parse(geoXhr.responseText);
+                        if (g.results && g.results.length > 0) {
+                            cachedLat = g.results[0].latitude;
+                            cachedLon = g.results[0].longitude;
+                            cachedCityQuery = q.toLowerCase();
+                            requestForecast(cachedLat, cachedLon);
+                            return;
+                        }
+                    } catch (e) {}
+                }
+                weatherRefreshing = false;
             }
         };
         geoXhr.send();
     }
 
-    function togglePomodoro() {
-        if (!pomoActive || pomoRemainingSec <= 0) {
-            pomoActive = true;
-            pomoRunning = true;
-            pomoRemainingSec = pomoMinutes * 60;
-        } else {
-            pomoRunning = !pomoRunning;
-        }
-        updateClock();
-    }
-
-    function resetPomodoro() {
-        pomoActive = false; pomoRunning = false; pomoRemainingSec = pomoMinutes * 60; updateClock();
-    }
-
     function updateClock() {
         const now = new Date();
         const newDay = daysEs[now.getDay()];
-        if (newDay !== dayText) { dayText = newDay; dayCanvas.requestPaint(); }
-        dateText = String(now.getDate()).padStart(2, "0") + " " + monthsEs[now.getMonth()] + " " + now.getFullYear() + (showWeather ? weatherBadge : "");
-        if (pomoActive) {
-            if (pomoRunning && pomoRemainingSec > 0) {
-                pomoRemainingSec -= 1;
-                if (pomoRemainingSec === 0) { pomoRunning = false; pomoNotify.sendEvent(); }
-            }
-            const pm = String(Math.floor(pomoRemainingSec / 60)).padStart(2, "0");
-            const ps = String(pomoRemainingSec % 60).padStart(2, "0");
-            timeText = pomoRemainingSec === 0 ? "—  ¡TIEMPO COMPLETADO!  —" : ("—  POMODORO " + pm + ":" + ps + (pomoRunning ? "" : " (PAUSA)") + "  —");
-            return;
+        if (newDay !== dayText) {
+            dayText = newDay;
+            shortDayText = shortDaysEs[now.getDay()];
+            dayCanvas.requestPaint();
         }
+        dayNumText = String(now.getDate()).padStart(2, "0");
+        dateText = dayNumText + " " + monthsEs[now.getMonth()] + " " + now.getFullYear();
         let h = now.getHours();
         const m = String(now.getMinutes()).padStart(2, "0");
         const s = String(now.getSeconds()).padStart(2, "0");
         if (use24Hour) {
-            timeText = "—  " + String(h).padStart(2, "0") + ":" + m + (showSeconds ? ":" + s : "") + "  —";
+            compactTimeText = String(h).padStart(2, "0") + ":" + m + (showSeconds ? ":" + s : "");
         } else {
             const ampm = h >= 12 ? "PM" : "AM";
             h = h % 12; if (h === 0) h = 12;
-            timeText = "—  " + String(h).padStart(2, "0") + ":" + m + (showSeconds ? ":" + s : "") + " " + ampm + "  —";
+            compactTimeText = String(h).padStart(2, "0") + ":" + m + (showSeconds ? ":" + s : "") + " " + ampm;
         }
+        timeText = "—  " + compactTimeText + "  —";
     }
-    Component.onCompleted: { pomoRemainingSec = pomoMinutes * 60; updateClock(); fetchWeather(); }
-    onPomoMinutesChanged: { if (!pomoRunning) { pomoRemainingSec = pomoMinutes * 60; updateClock(); } }
+
+    readonly property string metaBottomText: {
+        let parts = [];
+        if (showWeather && weatherLine) parts.push(weatherLine);
+        if (showBattery && batteryBadge) parts.push(batteryBadge);
+        return parts.join("  •  ");
+    }
+
+    Component.onCompleted: { updateClock(); fetchWeather(); checkBattery(); }
     onCityNameChanged: { cachedLat = NaN; cachedLon = NaN; fetchWeather(); }
-    onShowWeatherChanged: { if (showWeather) fetchWeather(); else weatherBadge = ""; updateClock(); }
+    onShowWeatherChanged: { if (showWeather) fetchWeather(); else weatherLine = ""; }
+    onShowCityNameChanged: fetchWeather()
+    onShowBatteryChanged: checkBattery()
     onStencilStyleChanged: dayCanvas.requestPaint()
     onMainColorChanged: dayCanvas.requestPaint()
 
     Timer { interval: 1000; running: true; repeat: true; onTriggered: root.updateClock() }
     Timer { interval: 1800000; running: root.showWeather; repeat: true; onTriggered: root.fetchWeather() }
+    Timer { interval: 60000; running: root.showBattery; repeat: true; onTriggered: root.checkBattery() }
+    compactRepresentation: Item {
+        id: compactBox
+        readonly property int fixedW: root.showSeconds ? 225 : 195
+        Layout.fillHeight: true
+        Layout.minimumWidth: fixedW
+        Layout.preferredWidth: fixedW
+        Layout.maximumWidth: fixedW
+        clip: true
+
+        Text {
+            anchors.centerIn: parent
+            text: root.copiedNotice ? "COPIADO" : (root.shortDayText + " " + root.dayNumText + "  •  " + root.compactTimeText)
+            color: root.mainColor
+            font.pixelSize: Math.max(12, Math.round(compactBox.height * 0.36))
+            font.weight: Font.DemiBold
+            font.letterSpacing: 1.2
+            font.features: { "tnum": 1 }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.copyDateTime()
+        }
+    }
 
     fullRepresentation: Item {
         id: container
-        Layout.minimumWidth: 360; Layout.minimumHeight: 160
-        Layout.preferredWidth: 620; Layout.preferredHeight: 230
+        Layout.minimumWidth: 360; Layout.minimumHeight: 170
+        Layout.preferredWidth: 620; Layout.preferredHeight: 245
         clip: true
 
         readonly property int effectiveDaySize: root.autoScale
-            ? Math.max(30, Math.min(124, Math.round(Math.min(width / 9.2, height * 0.40))))
+            ? Math.max(30, Math.min(124, Math.round(Math.min(width / 9.2, height * 0.38))))
             : root.manualDaySize
         readonly property int itemAlign: root.alignMode === "left" ? Qt.AlignLeft : (root.alignMode === "right" ? Qt.AlignRight : Qt.AlignHCenter)
 
@@ -170,7 +233,7 @@ PlasmoidItem {
             anchors.right: parent.right
             anchors.leftMargin: 16
             anchors.rightMargin: 16
-            spacing: Math.max(6, Math.round(container.effectiveDaySize * 0.11))
+            spacing: Math.max(6, Math.round(container.effectiveDaySize * 0.10))
 
             Canvas {
                 id: dayCanvas
@@ -244,7 +307,6 @@ PlasmoidItem {
 
                         ctx.beginPath();
                         if (ch === "D") {
-                            // Arco derecho limpio sin asta vertical izquierda
                             const rad = (bY - tY) * 0.5;
                             const arcCx = x + w - rad - inset;
                             ctx.moveTo(x + w * 0.18, tY);
@@ -252,11 +314,9 @@ PlasmoidItem {
                             ctx.arc(arcCx, midY, rad, -Math.PI * 0.5, Math.PI * 0.5, false);
                             ctx.lineTo(x + w * 0.18, bY);
                         } else if (ch === "O") {
-                            // Óvalo/círculo geométrico con corte limpio arriba a la izquierda
                             const rad = (bY - tY) * 0.5;
                             ctx.arc(cx, midY, rad, -Math.PI * 0.32, Math.PI * 1.38, false);
                         } else if (ch === "M") {
-                            // Asta izquierda + V central al ras
                             ctx.moveTo(x + inset, bot);
                             ctx.lineTo(x + inset, tY);
                             ctx.lineTo(cx, midY + strokeW * 0.25);
@@ -269,7 +329,6 @@ PlasmoidItem {
                                 ctx.lineTo(cx + strokeW * 0.85, top - strokeW * 1.55);
                             }
                         } else if (ch === "N") {
-                            // Diagonal + asta derecha al ras exacto de top y bot
                             ctx.moveTo(x + inset, tY);
                             ctx.lineTo(r - inset, bY);
                             ctx.lineTo(r - inset, top);
@@ -279,20 +338,17 @@ PlasmoidItem {
                             ctx.lineTo(r - inset, midY + strokeW * 0.15);
                             ctx.lineTo(r - inset, bot);
                         } else if (ch === "L") {
-                            // Asta vertical y barra inferior perfectamente alineadas a bot
                             ctx.moveTo(x + inset, top);
                             ctx.lineTo(x + inset, bot);
                             ctx.moveTo(x + strokeW * 1.55, bY);
                             ctx.lineTo(r, bY);
                         } else if (ch === "U") {
-                            // Asta izquierda + semicírculo inferior tangente al ras de bot
                             const rad = (w - strokeW) * 0.5;
                             const arcCy = bY - rad;
                             ctx.moveTo(x + inset, top);
                             ctx.lineTo(x + inset, arcCy);
                             ctx.arc(cx, arcCy, rad, Math.PI, 0.08, true);
                         } else if (ch === "E" || ch === "É") {
-                            // Tres barras horizontales paralelas al ras de top y bot
                             ctx.moveTo(x, tY);
                             ctx.lineTo(r, tY);
                             ctx.moveTo(x + strokeW * 0.35, midY);
@@ -304,17 +360,13 @@ PlasmoidItem {
                                 ctx.lineTo(cx + strokeW * 0.85, top - strokeW * 1.55);
                             }
                         } else if (ch === "S") {
-                            // S geométrica estilo Anurati: dos arcos limpios conectados en el centro
                             const rArc = (bY - tY) * 0.25;
                             const topCy = tY + rArc;
                             const botCy = bY - rArc;
-                            // Arco superior abierto abajo-derecha -> sube -> gira izquierda -> baja al centro
                             ctx.moveTo(cx + rArc * 0.85, topCy - rArc * 0.52);
                             ctx.arc(cx, topCy, rArc, -Math.PI * 0.18, Math.PI * 0.5, true);
-                            // Arco inferior desde el centro -> gira derecha -> baja -> termina arriba-izquierda
                             ctx.arc(cx, botCy, rArc, -Math.PI * 0.5, Math.PI * 0.82, false);
                         } else if (ch === "A" || ch === "Á") {
-                            // V invertida al ras + segmento inferior derecho
                             ctx.moveTo(x + inset, bot);
                             ctx.lineTo(cx, tY);
                             ctx.lineTo(r - inset, bot);
@@ -379,38 +431,42 @@ PlasmoidItem {
                 font.letterSpacing: 3.6
                 font.features: { "tnum": 1 }
                 style: Text.Outline; styleColor: "#88000000"
+                MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: root.copyDateTime()
+                }
             }
 
             Text {
                 Layout.alignment: container.itemAlign
-                text: root.timeText
-                color: root.pomoActive ? (root.pomoRemainingSec === 0 ? "#F43F5E" : "#38BDF8") : root.mainColor
+                text: root.copiedNotice ? "—  COPIADO AL PORTAPAPELES  —" : root.timeText
+                color: root.mainColor
                 font.pixelSize: Math.max(12, Math.round(container.effectiveDaySize * 0.22))
                 font.weight: Font.Medium
                 font.letterSpacing: 3.2
                 font.features: { "tnum": 1 }
                 style: Text.Outline; styleColor: "#88000000"
-
                 MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -10
-                    cursorShape: Qt.PointingHandCursor
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: function(mouse) {
-                        if (mouse.button === Qt.RightButton || mouse.modifiers & Qt.ShiftModifier) root.resetPomodoro();
-                        else root.togglePomodoro();
-                    }
-                    onDoubleClicked: root.resetPomodoro()
-                    onWheel: function(wheel) {
-                        if (!root.pomoActive) {
-                            root.pomoActive = true;
-                            root.pomoRunning = false;
-                            root.pomoRemainingSec = root.pomoMinutes * 60;
-                        }
-                        const delta = wheel.angleDelta.y > 0 ? 60 : -60;
-                        root.pomoRemainingSec = Math.max(60, Math.min(7200, root.pomoRemainingSec + delta));
-                        root.updateClock();
-                    }
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: root.copyDateTime()
+                }
+            }
+
+            Text {
+                Layout.alignment: container.itemAlign
+                visible: root.metaBottomText.length > 0
+                text: root.metaBottomText
+                color: root.mainColor
+                opacity: root.weatherRefreshing ? 0.45 : 0.85
+                font.pixelSize: Math.max(11, Math.round(container.effectiveDaySize * 0.175))
+                font.weight: Font.DemiBold
+                font.letterSpacing: 2.8
+                font.features: { "tnum": 1 }
+                style: Text.Outline; styleColor: "#88000000"
+                Behavior on opacity { NumberAnimation { duration: 180 } }
+                MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: { root.fetchWeather(); root.checkBattery(); }
                 }
             }
 
@@ -418,12 +474,10 @@ PlasmoidItem {
                 Layout.alignment: container.itemAlign
                 Layout.preferredWidth: 38
                 Layout.preferredHeight: 12
-
                 Row {
                     anchors.centerIn: parent
                     spacing: 5
                     visible: root.showMusicPulse && root.isMusicPlaying
-
                     Repeater {
                         model: 5
                         delegate: Rectangle {

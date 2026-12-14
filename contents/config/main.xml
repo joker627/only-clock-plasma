@@ -10,8 +10,9 @@
     <entry name="textColor" type="String"><default>#FFFFFF</default></entry>
     <entry name="alignmentMode" type="String"><default>center</default></entry>
     <entry name="showWeather" type="Bool"><default>true</default></entry>
+    <entry name="showCityName" type="Bool"><default>true</default></entry>
     <entry name="cityName" type="String"><default>Valledupar</default></entry>
-    <entry name="pomodoroMinutes" type="Int"><default>25</default></entry>
+    <entry name="showBattery" type="Bool"><default>true</default></entry>
     <entry name="showMusicPulse" type="Bool"><default>true</default></entry>
   </group>
 </kcfg>
