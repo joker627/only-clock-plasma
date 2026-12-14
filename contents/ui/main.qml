@@ -224,7 +224,7 @@ PlasmoidItem {
                     ctx.fillStyle = root.mainColor.toString();
                     ctx.lineWidth = strokeW;
                     ctx.lineCap = "butt";
-                    ctx.lineJoin = "miter";
+                    ctx.lineJoin = "bevel";
 
                     let x = startX;
                     for (let i = 0; i < chars.length; i++) {
@@ -233,121 +233,129 @@ PlasmoidItem {
                         const r = x + w;
                         const cx = x + w * 0.5;
                         const inset = strokeW * 0.5;
+                        const tY = top + inset;
+                        const bY = bot - inset;
 
                         ctx.beginPath();
                         if (ch === "D") {
-                            // Arco derecho puro sin asta vertical izquierda
-                            const rad = glyphH * 0.5 - inset;
-                            ctx.moveTo(x + w * 0.25, top + inset);
-                            ctx.lineTo(x + w * 0.45, top + inset);
-                            ctx.arc(x + w * 0.45, midY, rad, -Math.PI * 0.5, Math.PI * 0.5, false);
-                            ctx.lineTo(x + w * 0.18, bot - inset);
+                            // Arco derecho limpio sin asta vertical izquierda
+                            const rad = (bY - tY) * 0.5;
+                            const arcCx = x + w - rad - inset;
+                            ctx.moveTo(x + w * 0.18, tY);
+                            ctx.lineTo(arcCx, tY);
+                            ctx.arc(arcCx, midY, rad, -Math.PI * 0.5, Math.PI * 0.5, false);
+                            ctx.lineTo(x + w * 0.18, bY);
                         } else if (ch === "O") {
-                            // Óvalo geométrico abierto en corte superior izquierdo
-                            const rad = glyphH * 0.5 - inset;
-                            ctx.arc(cx, midY, rad, -Math.PI * 0.35, Math.PI * 1.38, false);
+                            // Óvalo/círculo geométrico con corte limpio arriba a la izquierda
+                            const rad = (bY - tY) * 0.5;
+                            ctx.arc(cx, midY, rad, -Math.PI * 0.32, Math.PI * 1.38, false);
                         } else if (ch === "M") {
-                            // Asta izquierda + V central (sin asta derecha)
+                            // Asta izquierda + V central al ras
                             ctx.moveTo(x + inset, bot);
-                            ctx.lineTo(x + inset, top + inset);
-                            ctx.lineTo(cx, midY + strokeW * 0.4);
+                            ctx.lineTo(x + inset, tY);
+                            ctx.lineTo(cx, midY + strokeW * 0.25);
                             ctx.lineTo(r - inset, top);
                         } else if (ch === "I" || ch === "Í") {
                             ctx.moveTo(cx, top);
                             ctx.lineTo(cx, bot);
                             if (ch === "Í") {
-                                ctx.moveTo(cx - strokeW * 0.3, top - strokeW * 1.1);
-                                ctx.lineTo(cx + strokeW * 0.8, top - strokeW * 1.8);
+                                ctx.moveTo(cx - strokeW * 0.25, top - strokeW * 0.85);
+                                ctx.lineTo(cx + strokeW * 0.85, top - strokeW * 1.55);
                             }
                         } else if (ch === "N") {
-                            // Diagonal + asta derecha (sin asta izquierda)
-                            ctx.moveTo(x + inset, top + inset * 0.4);
-                            ctx.lineTo(r - inset, bot - inset * 0.4);
+                            // Diagonal + asta derecha al ras exacto de top y bot
+                            ctx.moveTo(x + inset, tY);
+                            ctx.lineTo(r - inset, bY);
                             ctx.lineTo(r - inset, top);
                         } else if (ch === "G") {
-                            const rad = glyphH * 0.5 - inset;
-                            ctx.arc(cx, midY, rad, -Math.PI * 0.22, Math.PI * 0.42, true);
-                            ctx.moveTo(cx + rad * 0.25, midY + strokeW * 0.2);
-                            ctx.lineTo(r - inset, midY + strokeW * 0.2);
+                            const rad = (bY - tY) * 0.5;
+                            ctx.arc(cx, midY, rad, -Math.PI * 0.22, Math.PI * 0.48, true);
+                            ctx.lineTo(r - inset, midY + strokeW * 0.15);
                             ctx.lineTo(r - inset, bot);
                         } else if (ch === "L") {
-                            // Asta vertical + barra inferior separada
+                            // Asta vertical y barra inferior perfectamente alineadas a bot
                             ctx.moveTo(x + inset, top);
-                            ctx.lineTo(x + inset, bot - inset);
-                            ctx.moveTo(x + strokeW * 1.45, bot - inset);
-                            ctx.lineTo(r, bot - inset);
+                            ctx.lineTo(x + inset, bot);
+                            ctx.moveTo(x + strokeW * 1.55, bY);
+                            ctx.lineTo(r, bY);
                         } else if (ch === "U") {
-                            // Asta izquierda + curva inferior sin subir del todo a la derecha
+                            // Asta izquierda + semicírculo inferior tangente al ras de bot
                             const rad = (w - strokeW) * 0.5;
+                            const arcCy = bY - rad;
                             ctx.moveTo(x + inset, top);
-                            ctx.lineTo(x + inset, bot - rad - inset);
-                            ctx.arc(cx, bot - rad - inset, rad, Math.PI, 0.15, true);
+                            ctx.lineTo(x + inset, arcCy);
+                            ctx.arc(cx, arcCy, rad, Math.PI, 0.08, true);
                         } else if (ch === "E" || ch === "É") {
-                            // Tres barras horizontales flotantes (sin asta vertical)
-                            ctx.moveTo(x, top + inset);
-                            ctx.lineTo(r, top + inset);
-                            ctx.moveTo(x + strokeW * 0.4, midY);
-                            ctx.lineTo(r - strokeW * 0.3, midY);
-                            ctx.moveTo(x, bot - inset);
-                            ctx.lineTo(r, bot - inset);
+                            // Tres barras horizontales paralelas al ras de top y bot
+                            ctx.moveTo(x, tY);
+                            ctx.lineTo(r, tY);
+                            ctx.moveTo(x + strokeW * 0.35, midY);
+                            ctx.lineTo(r - strokeW * 0.25, midY);
+                            ctx.moveTo(x, bY);
+                            ctx.lineTo(r, bY);
                             if (ch === "É") {
-                                ctx.moveTo(cx - strokeW * 0.2, top - strokeW * 0.9);
-                                ctx.lineTo(cx + strokeW * 0.9, top - strokeW * 1.6);
+                                ctx.moveTo(cx - strokeW * 0.25, top - strokeW * 0.85);
+                                ctx.lineTo(cx + strokeW * 0.85, top - strokeW * 1.55);
                             }
                         } else if (ch === "S") {
-                            // Curva S futurista partida en centro
-                            const rArc = (glyphH * 0.25) - inset * 0.3;
-                            ctx.moveTo(r - inset, top + rArc + inset);
-                            ctx.arc(cx, top + rArc + inset, rArc, 0, Math.PI * 1.35, true);
-                            ctx.moveTo(x + inset, bot - rArc - inset);
-                            ctx.arc(cx, bot - rArc - inset, rArc, Math.PI, Math.PI * 0.35, true);
+                            // S geométrica estilo Anurati: dos arcos limpios conectados en el centro
+                            const rArc = (bY - tY) * 0.25;
+                            const topCy = tY + rArc;
+                            const botCy = bY - rArc;
+                            // Arco superior abierto abajo-derecha -> sube -> gira izquierda -> baja al centro
+                            ctx.moveTo(cx + rArc * 0.85, topCy - rArc * 0.52);
+                            ctx.arc(cx, topCy, rArc, -Math.PI * 0.18, Math.PI * 0.5, true);
+                            // Arco inferior desde el centro -> gira derecha -> baja -> termina arriba-izquierda
+                            ctx.arc(cx, botCy, rArc, -Math.PI * 0.5, Math.PI * 0.82, false);
                         } else if (ch === "A" || ch === "Á") {
-                            // V invertida + segmento inferior derecho
+                            // V invertida al ras + segmento inferior derecho
                             ctx.moveTo(x + inset, bot);
-                            ctx.lineTo(cx, top + inset);
+                            ctx.lineTo(cx, tY);
                             ctx.lineTo(r - inset, bot);
-                            ctx.moveTo(cx + strokeW * 0.1, bot - inset * 2.1);
-                            ctx.lineTo(r - strokeW * 0.9, bot - inset * 2.1);
+                            ctx.moveTo(cx + strokeW * 0.15, bY - strokeW * 1.25);
+                            ctx.lineTo(r - strokeW * 0.95, bY - strokeW * 1.25);
                             if (ch === "Á") {
-                                ctx.moveTo(cx - strokeW * 0.2, top - strokeW * 0.9);
-                                ctx.lineTo(cx + strokeW * 0.9, top - strokeW * 1.6);
+                                ctx.moveTo(cx - strokeW * 0.25, top - strokeW * 0.85);
+                                ctx.lineTo(cx + strokeW * 0.85, top - strokeW * 1.55);
                             }
                         } else if (ch === "R") {
-                            // Curva superior + diagonal inferior (sin asta izquierda)
-                            const rArc = glyphH * 0.26 - inset * 0.4;
-                            ctx.moveTo(x + w * 0.2, top + inset);
-                            ctx.lineTo(cx, top + inset);
-                            ctx.arc(cx, top + rArc + inset, rArc, -Math.PI * 0.5, Math.PI * 0.5, false);
+                            const rArc = (midY - tY) * 0.5;
+                            const arcCx = cx + strokeW * 0.15;
+                            ctx.moveTo(x + w * 0.22, tY);
+                            ctx.lineTo(arcCx, tY);
+                            ctx.arc(arcCx, tY + rArc, rArc, -Math.PI * 0.5, Math.PI * 0.5, false);
                             ctx.lineTo(x + w * 0.35, midY);
-                            ctx.moveTo(cx + strokeW * 0.2, midY + inset * 0.5);
+                            ctx.moveTo(arcCx + strokeW * 0.1, midY + inset * 0.5);
                             ctx.lineTo(r - inset, bot);
                         } else if (ch === "T") {
-                            // Barra superior + asta vertical separada
-                            ctx.moveTo(x, top + inset);
-                            ctx.lineTo(r, top + inset);
-                            ctx.moveTo(cx, top + strokeW * 1.45);
+                            ctx.moveTo(x, tY);
+                            ctx.lineTo(r, tY);
+                            ctx.moveTo(cx, tY + strokeW * 1.35);
                             ctx.lineTo(cx, bot);
                         } else if (ch === "C") {
-                            const rad = glyphH * 0.5 - inset;
-                            ctx.arc(cx + strokeW * 0.3, midY, rad, -Math.PI * 0.28, Math.PI * 0.28, true);
+                            const rad = (bY - tY) * 0.5;
+                            ctx.arc(cx + strokeW * 0.25, midY, rad, -Math.PI * 0.28, Math.PI * 0.28, true);
                         } else if (ch === "J") {
                             const rad = (w - strokeW) * 0.48;
+                            const arcCy = bY - rad;
                             ctx.moveTo(r - inset, top);
-                            ctx.lineTo(r - inset, bot - rad - inset);
-                            ctx.arc(r - inset - rad, bot - rad - inset, rad, 0, Math.PI * 0.85, false);
+                            ctx.lineTo(r - inset, arcCy);
+                            ctx.arc(r - inset - rad, arcCy, rad, 0, Math.PI * 0.85, false);
                         } else if (ch === "V") {
-                            // Diagonal izquierda + asta derecha separada
                             ctx.moveTo(x + inset, top);
-                            ctx.lineTo(cx, bot - inset);
+                            ctx.lineTo(cx, bY);
                             ctx.moveTo(r - inset, top);
-                            ctx.lineTo(cx + strokeW * 0.65, midY + strokeW * 0.6);
+                            ctx.lineTo(cx + strokeW * 0.65, midY + strokeW * 0.5);
                         } else if (ch === "B") {
-                            const r1 = glyphH * 0.24 - inset * 0.3;
-                            ctx.moveTo(x + w * 0.2, top + inset);
-                            ctx.arc(cx, top + r1 + inset, r1, -Math.PI * 0.5, Math.PI * 0.5, false);
-                            ctx.moveTo(x + w * 0.2, midY);
-                            ctx.arc(cx, midY + r1, r1, -Math.PI * 0.5, Math.PI * 0.5, false);
-                            ctx.lineTo(x + w * 0.2, bot - inset);
+                            const r1 = (midY - tY) * 0.5;
+                            const arcCx = cx + strokeW * 0.1;
+                            ctx.moveTo(x + w * 0.22, tY);
+                            ctx.lineTo(arcCx, tY);
+                            ctx.arc(arcCx, tY + r1, r1, -Math.PI * 0.5, Math.PI * 0.5, false);
+                            ctx.moveTo(x + w * 0.22, midY);
+                            ctx.lineTo(arcCx, midY);
+                            ctx.arc(arcCx, midY + r1, r1, -Math.PI * 0.5, Math.PI * 0.5, false);
+                            ctx.lineTo(x + w * 0.22, bY);
                         }
                         ctx.stroke();
                         x += w + gap;
