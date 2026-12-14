@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "ManuelDev (joker627)" }],
+        "Category": "Date and Time",
+        "Description": "Minimalist geometric desktop clock in Spanish with weather, Pomodoro timer and MPRIS pulse for KDE Plasma 6",
+        "Icon": "only-clock",
+        "Id": "org.manueldev.onlyclock",
+        "Name": "Only Clock ES",
+        "Version": "1.1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
