@@ -210,7 +210,7 @@ PlasmoidItem {
                     ctx.shadowOffsetY = 3;
 
                     if (!root.stencilStyle) {
-                        ctx.font = "800 " + fSize + "px "Noto Sans", "Inter", sans-serif";
+                        ctx.font = "800 " + fSize + "px sans-serif";
                         ctx.textBaseline = "middle";
                         ctx.fillStyle = root.mainColor.toString();
                         ctx.textAlign = root.alignMode === "left" ? "left" : (root.alignMode === "right" ? "right" : "center");
