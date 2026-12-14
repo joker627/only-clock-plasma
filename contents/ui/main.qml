@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.kirigami as Kirigami
-import org.kde.plasma.private.mpris as Mpris
 import org.kde.plasma.plasma5support as Plasma5Support
 
 PlasmoidItem {
@@ -47,11 +46,21 @@ PlasmoidItem {
     readonly property var shortDaysEs: ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]
     readonly property var monthsEs: ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
 
-    Mpris.Mpris2Model { id: mprisModel }
-    readonly property var activePlayer: mprisModel.currentPlayer
-    readonly property bool isMusicPlaying: {
-        if (!activePlayer) return false;
-        return activePlayer.playbackStatus === Mpris.PlaybackStatus.Playing || activePlayer.playbackStatus === 0;
+    property bool isMusicPlaying: false
+    property real playbackRate: 1.0
+
+    Plasma5Support.DataSource {
+        id: mprisSource
+        engine: "mpris2"
+        connectedSources: ["@multiplex"]
+        onNewData: function(sourceName, data) {
+            const status = data["PlaybackStatus"] || "";
+            root.isMusicPlaying = (status === "Playing");
+            root.playbackRate = data["Rate"] || 1.0;
+        }
+        onSourceRemoved: function(sourceName) {
+            if (sourceName === "@multiplex") root.isMusicPlaying = false;
+        }
     }
 
     Plasma5Support.DataSource {
@@ -135,10 +144,8 @@ PlasmoidItem {
     }
 
     function updateClock() {
-        if (isMusicPlaying && activePlayer) {
-            if (activePlayer.updatePosition) activePlayer.updatePosition();
-            const rate = activePlayer.rate || 1.0;
-            beatPhase = (beatPhase + 1.35 * rate) % (Math.PI * 2);
+        if (isMusicPlaying) {
+            beatPhase = (beatPhase + 1.35 * playbackRate) % (Math.PI * 2);
         }
         const now = new Date();
         const newDay = daysEs[now.getDay()];
@@ -518,12 +525,12 @@ PlasmoidItem {
                                 loops: Animation.Infinite
                                 NumberAnimation {
                                     to: Math.max(5, Math.round((7 + dynamicPeak * 10) * envelope))
-                                    duration: Math.round(210 / Math.max(0.5, (root.activePlayer && root.activePlayer.rate ? root.activePlayer.rate : 1.0))) + ((index * 31) % 140)
+                                    duration: Math.round(210 / Math.max(0.5, root.playbackRate)) + ((index * 31) % 140)
                                     easing.type: Easing.InOutSine
                                 }
                                 NumberAnimation {
                                     to: 3
-                                    duration: Math.round(210 / Math.max(0.5, (root.activePlayer && root.activePlayer.rate ? root.activePlayer.rate : 1.0))) + ((index * 23) % 140)
+                                    duration: Math.round(210 / Math.max(0.5, root.playbackRate)) + ((index * 23) % 140)
                                     easing.type: Easing.InOutSine
                                 }
                             }
