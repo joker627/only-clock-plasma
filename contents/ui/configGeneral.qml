@@ -11,7 +11,7 @@ KCM.SimpleKCM {
     property alias cfg_autoScale: autoScaleCheck.checked
     property int cfg_dayScale: 68
     property alias cfg_useThemeColor: themeColorCheck.checked
-    property string cfg_textColor: "#FFFFFF"
+    property alias cfg_textColor: colorField.text
     property string cfg_alignmentMode: "center"
     property alias cfg_showWeather: weatherCheck.checked
     property alias cfg_showCityName: showCityCheck.checked
@@ -47,15 +47,28 @@ KCM.SimpleKCM {
         QQC2.CheckBox { id: alwaysEqCheck; enabled: pulseCheck.checked; Kirigami.FormData.label: "Modo barra:"; text: "Mantener visible siempre (también sin música)" }
         QQC2.CheckBox { id: themeColorCheck; Kirigami.FormData.label: "Color:"; text: "Adaptar automáticamente al tema / fondo" }
         RowLayout {
-            enabled: !themeColorCheck.checked
             Kirigami.FormData.label: "Color único:"
-            QQC2.TextField { id: colorField; implicitWidth: 100; text: cfg_textColor; onTextEdited: cfg_textColor = text }
+            opacity: themeColorCheck.checked ? 0.55 : 1.0
+            QQC2.TextField {
+                id: colorField
+                implicitWidth: 96
+                onTextEdited: themeColorCheck.checked = false
+            }
             Repeater {
-                model: ["#FFFFFF", "#0F172A", "#38BDF8", "#A855F7", "#34D399", "#F43F5E"]
-                delegate: QQC2.ToolButton {
-                    implicitWidth: 26; implicitHeight: 26
-                    background: Rectangle { radius: 13; color: modelData; border.width: 1; border.color: "#64748B" }
-                    onClicked: cfg_textColor = modelData
+                model: ["#FFFFFF", "#0F172A", "#38BDF8", "#A855F7", "#34D399", "#F43F5E", "#FBBF24"]
+                delegate: Rectangle {
+                    width: 24; height: 24; radius: 12
+                    color: modelData
+                    border.width: colorField.text.toUpperCase() === modelData ? 2 : 1
+                    border.color: colorField.text.toUpperCase() === modelData ? Kirigami.Theme.highlightColor : "#64748B"
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            themeColorCheck.checked = false;
+                            colorField.text = modelData;
+                        }
+                    }
                 }
             }
         }
