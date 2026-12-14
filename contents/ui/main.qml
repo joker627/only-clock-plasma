@@ -231,10 +231,11 @@ PlasmoidItem {
 
     fullRepresentation: Item {
         id: container
-        Layout.minimumWidth: root.inPanel ? 310 : 360
-        Layout.minimumHeight: root.inPanel ? 375 : 170
-        Layout.preferredWidth: root.inPanel ? 330 : 620
-        Layout.preferredHeight: root.inPanel ? 395 : 245
+        Layout.minimumWidth: root.inPanel ? 300 : 360
+        Layout.minimumHeight: root.inPanel ? 360 : 170
+        Layout.preferredWidth: root.inPanel ? 320 : 620
+        Layout.preferredHeight: root.inPanel ? 380 : 245
+        Layout.maximumWidth: root.inPanel ? 335 : 16777215
         clip: true
 
         property real renderedDayWidth: 280
@@ -255,7 +256,23 @@ PlasmoidItem {
             property int viewYear: new Date().getFullYear()
             property int viewMonth: new Date().getMonth()
             property string selectedKey: ""
+            property string selectedBadgeText: ""
             readonly property var fullMonthsEs: ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
+
+            function updateSelectedBadge(year, month, day) {
+                const now = new Date();
+                const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                const targetMid = new Date(year, month, day);
+                const diffDays = Math.round((targetMid - todayMid) / 86400000);
+                const dowLabel = root.shortDaysEs[targetMid.getDay()];
+                const dateLabel = String(day).padStart(2, "0") + " " + root.monthsEs[month] + " " + year;
+
+                if (diffDays === 0) selectedBadgeText = "HOY  •  " + dateLabel;
+                else if (diffDays === 1) selectedBadgeText = "MAÑANA  •  " + dowLabel + " " + dateLabel;
+                else if (diffDays === -1) selectedBadgeText = "AYER  •  " + dowLabel + " " + dateLabel;
+                else if (diffDays > 1) selectedBadgeText = "EN " + diffDays + " DÍAS  •  " + dowLabel + " " + dateLabel;
+                else selectedBadgeText = "HACE " + Math.abs(diffDays) + " DÍAS  •  " + dowLabel + " " + dateLabel;
+            }
 
             function prevMonth() {
                 if (viewMonth === 0) { viewMonth = 11; viewYear -= 1; }
@@ -272,6 +289,7 @@ PlasmoidItem {
                 viewYear = now.getFullYear();
                 viewMonth = now.getMonth();
                 selectedKey = "";
+                selectedBadgeText = "";
             }
 
             readonly property var calendarCells: {
@@ -334,7 +352,7 @@ PlasmoidItem {
                         Item { Layout.fillWidth: true }
 
                         Text {
-                            text: root.shortDayText + "  •  " + root.dateText
+                            text: modernCalendarView.selectedBadgeText.length > 0 ? modernCalendarView.selectedBadgeText : (root.shortDayText + "  •  " + root.dateText)
                             color: Kirigami.Theme.textColor
                             opacity: 0.85
                             font.pixelSize: 11
@@ -480,7 +498,13 @@ PlasmoidItem {
                                 cursorShape: modelData.current ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onClicked: {
                                     if (modelData.current) {
-                                        modernCalendarView.selectedKey = (modernCalendarView.selectedKey === modelData.key) ? "" : modelData.key;
+                                        if (modernCalendarView.selectedKey === modelData.key) {
+                                            modernCalendarView.selectedKey = "";
+                                            modernCalendarView.selectedBadgeText = "";
+                                        } else {
+                                            modernCalendarView.selectedKey = modelData.key;
+                                            modernCalendarView.updateSelectedBadge(modernCalendarView.viewYear, modernCalendarView.viewMonth, modelData.day);
+                                        }
                                     }
                                 }
                             }
