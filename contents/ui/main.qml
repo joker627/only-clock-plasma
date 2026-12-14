@@ -49,7 +49,10 @@ PlasmoidItem {
 
     Mpris.Mpris2Model { id: mprisModel }
     readonly property var activePlayer: mprisModel.currentPlayer
-    readonly property bool isMusicPlaying: activePlayer && activePlayer.playbackStatus === Mpris.PlaybackStatus.Playing
+    readonly property bool isMusicPlaying: {
+        if (!activePlayer) return false;
+        return activePlayer.playbackStatus === Mpris.PlaybackStatus.Playing || activePlayer.playbackStatus === 0;
+    }
 
     Plasma5Support.DataSource {
         id: batterySource
@@ -492,6 +495,7 @@ PlasmoidItem {
                 Row {
                     id: eqRow
                     anchors.centerIn: parent
+                    height: parent.height
                     readonly property int barCount: 15
                     spacing: Math.max(6, Math.floor((container.renderedDayWidth - (barCount * 4)) / (barCount - 1)))
                     visible: root.showMusicPulse && root.isMusicPlaying
