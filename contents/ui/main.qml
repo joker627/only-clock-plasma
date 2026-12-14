@@ -4,6 +4,7 @@ import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as Plasma5Support
+import org.kde.plasma.private.mpris as Mpris
 
 PlasmoidItem {
     id: root
@@ -46,22 +47,14 @@ PlasmoidItem {
     readonly property var shortDaysEs: ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]
     readonly property var monthsEs: ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
 
-    property bool isMusicPlaying: false
-    property real playbackRate: 1.0
-
-    Plasma5Support.DataSource {
-        id: mprisSource
-        engine: "mpris2"
-        connectedSources: ["@multiplex"]
-        onNewData: function(sourceName, data) {
-            const status = data["PlaybackStatus"] || "";
-            root.isMusicPlaying = (status === "Playing");
-            root.playbackRate = data["Rate"] || 1.0;
-        }
-        onSourceRemoved: function(sourceName) {
-            if (sourceName === "@multiplex") root.isMusicPlaying = false;
-        }
+    Mpris.Mpris2Model { id: mprisModel }
+    readonly property var activePlayer: mprisModel.currentPlayer
+    readonly property bool isMusicPlaying: {
+        if (activePlayer && activePlayer.playbackStatus === Mpris.PlaybackStatus.Playing) return true;
+        if (mprisModel.playbackStatus === Mpris.PlaybackStatus.Playing) return true;
+        return false;
     }
+    readonly property real playbackRate: (activePlayer && activePlayer.rate) ? activePlayer.rate : 1.0
 
     Plasma5Support.DataSource {
         id: batterySource
@@ -499,6 +492,13 @@ PlasmoidItem {
                 Layout.preferredWidth: container.renderedDayWidth
                 Layout.preferredHeight: 18
 
+                Timer {
+                    interval: 110
+                    running: root.showMusicPulse && root.isMusicPlaying && !root.inPanel
+                    repeat: true
+                    onTriggered: root.beatPhase = (root.beatPhase + 0.55 * root.playbackRate) % (Math.PI * 2)
+                }
+
                 Row {
                     id: eqRow
                     anchors.centerIn: parent
@@ -512,27 +512,17 @@ PlasmoidItem {
                         delegate: Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 4
-                            height: 4
                             radius: 2
                             color: root.mediaBarColor
-                            opacity: 0.9
+                            opacity: 0.92
 
                             readonly property real envelope: Math.sin((index / (eqRow.barCount - 1)) * Math.PI) * 0.78 + 0.22
-                            readonly property real dynamicPeak: Math.abs(Math.sin(root.beatPhase + index * 0.85))
+                            readonly property real wave: Math.abs(Math.sin(root.beatPhase * 1.4 + index * 0.75)) * 0.65
+                                                       + Math.abs(Math.cos(root.beatPhase * 0.9 - index * 1.15)) * 0.35
+                            height: Math.max(4, Math.round((4 + wave * 14) * envelope))
 
-                            SequentialAnimation on height {
-                                running: root.showMusicPulse && root.isMusicPlaying
-                                loops: Animation.Infinite
-                                NumberAnimation {
-                                    to: Math.max(5, Math.round((7 + dynamicPeak * 10) * envelope))
-                                    duration: Math.round(210 / Math.max(0.5, root.playbackRate)) + ((index * 31) % 140)
-                                    easing.type: Easing.InOutSine
-                                }
-                                NumberAnimation {
-                                    to: 3
-                                    duration: Math.round(210 / Math.max(0.5, root.playbackRate)) + ((index * 23) % 140)
-                                    easing.type: Easing.InOutSine
-                                }
+                            Behavior on height {
+                                NumberAnimation { duration: 105; easing.type: Easing.OutQuad }
                             }
                         }
                     }

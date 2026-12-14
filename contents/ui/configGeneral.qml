@@ -10,7 +10,7 @@ KCM.SimpleKCM {
     property alias cfg_stencilStyle: stencilCheck.checked
     property alias cfg_autoScale: autoScaleCheck.checked
     property int cfg_dayScale: 68
-    property alias cfg_textColor: colorField.text
+    property string cfg_textColor: "#FFFFFF"
     property string cfg_alignmentMode: "center"
     property alias cfg_showWeather: weatherCheck.checked
     property alias cfg_showCityName: showCityCheck.checked
@@ -18,7 +18,7 @@ KCM.SimpleKCM {
     property alias cfg_showBattery: batteryCheck.checked
     property alias cfg_showMusicPulse: pulseCheck.checked
     property alias cfg_mediaUseAccent: mediaAccentCheck.checked
-    property alias cfg_mediaColor: mediaColorField.text
+    property string cfg_mediaColor: "#38BDF8"
 
     Kirigami.FormLayout {
         QQC2.ComboBox {
@@ -48,25 +48,25 @@ KCM.SimpleKCM {
         RowLayout {
             enabled: pulseCheck.checked && !mediaAccentCheck.checked
             Kirigami.FormData.label: "Tono barra:"
-            QQC2.TextField { id: mediaColorField; implicitWidth: 100 }
+            QQC2.TextField { id: mediaColorField; implicitWidth: 100; text: cfg_mediaColor; onTextEdited: cfg_mediaColor = text }
             Repeater {
                 model: ["#38BDF8", "#34D399", "#A855F7", "#F43F5E", "#FFFFFF"]
                 delegate: QQC2.ToolButton {
                     implicitWidth: 26; implicitHeight: 26
                     background: Rectangle { radius: 13; color: modelData; border.width: 1; border.color: "#64748B" }
-                    onClicked: mediaColorField.text = modelData
+                    onClicked: cfg_mediaColor = modelData
                 }
             }
         }
         RowLayout {
             Kirigami.FormData.label: "Color texto:"
-            QQC2.TextField { id: colorField; implicitWidth: 100 }
+            QQC2.TextField { id: colorField; implicitWidth: 100; text: cfg_textColor; onTextEdited: cfg_textColor = text }
             Repeater {
                 model: ["#FFFFFF", "#38BDF8", "#A855F7", "#34D399", "#F43F5E"]
                 delegate: QQC2.ToolButton {
                     implicitWidth: 26; implicitHeight: 26
                     background: Rectangle { radius: 13; color: modelData; border.width: 1; border.color: "#64748B" }
-                    onClicked: colorField.text = modelData
+                    onClicked: cfg_textColor = modelData
                 }
             }
         }
