@@ -24,6 +24,9 @@ PlasmoidItem {
     readonly property string cityName: Plasmoid.configuration.cityName || "Valledupar"
     readonly property bool showBattery: Plasmoid.configuration.showBattery !== undefined ? Plasmoid.configuration.showBattery : true
     readonly property bool showMusicPulse: Plasmoid.configuration.showMusicPulse !== undefined ? Plasmoid.configuration.showMusicPulse : true
+    readonly property color mediaBarColor: (Plasmoid.configuration.mediaUseAccent !== undefined ? Plasmoid.configuration.mediaUseAccent : true)
+        ? Kirigami.Theme.highlightColor
+        : (Plasmoid.configuration.mediaColor || "#38BDF8")
 
     property string dayText: ""
     property string shortDayText: ""
@@ -33,8 +36,8 @@ PlasmoidItem {
     property string compactTimeText: ""
     property string weatherLine: ""
     property string batteryBadge: ""
-    property bool copiedNotice: false
     property bool weatherRefreshing: false
+    property real beatPhase: 0.0
 
     property real cachedLat: NaN
     property real cachedLon: NaN
@@ -45,27 +48,8 @@ PlasmoidItem {
     readonly property var monthsEs: ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
 
     Mpris.Mpris2Model { id: mprisModel }
-    readonly property bool isMusicPlaying: mprisModel.currentPlayer && mprisModel.currentPlayer.playbackStatus === Mpris.PlaybackStatus.Playing
-
-    TextEdit {
-        id: clipboardHelper
-        visible: false
-    }
-
-    Timer {
-        id: copiedTimer
-        interval: 1200
-        onTriggered: root.copiedNotice = false
-    }
-
-    function copyDateTime() {
-        const cleanTime = compactTimeText;
-        clipboardHelper.text = dateText + " • " + cleanTime;
-        clipboardHelper.selectAll();
-        clipboardHelper.copy();
-        copiedNotice = true;
-        copiedTimer.restart();
-    }
+    readonly property var activePlayer: mprisModel.currentPlayer
+    readonly property bool isMusicPlaying: activePlayer && activePlayer.playbackStatus === Mpris.PlaybackStatus.Playing
 
     Plasma5Support.DataSource {
         id: batterySource
@@ -86,6 +70,7 @@ PlasmoidItem {
         if (!showBattery) { batteryBadge = ""; return; }
         batterySource.connectSource("cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n 1");
     }
+
     function weatherLabel(code) {
         if (code === 0) return "DESPEJADO";
         if (code <= 3) return "NUBLADO";
@@ -147,6 +132,11 @@ PlasmoidItem {
     }
 
     function updateClock() {
+        if (isMusicPlaying && activePlayer) {
+            if (activePlayer.updatePosition) activePlayer.updatePosition();
+            const rate = activePlayer.rate || 1.0;
+            beatPhase = (beatPhase + 1.35 * rate) % (Math.PI * 2);
+        }
         const now = new Date();
         const newDay = daysEs[now.getDay()];
         if (newDay !== dayText) {
@@ -187,9 +177,10 @@ PlasmoidItem {
     Timer { interval: 1000; running: true; repeat: true; onTriggered: root.updateClock() }
     Timer { interval: 1800000; running: root.showWeather; repeat: true; onTriggered: root.fetchWeather() }
     Timer { interval: 60000; running: root.showBattery; repeat: true; onTriggered: root.checkBattery() }
+
     compactRepresentation: Item {
         id: compactBox
-        readonly property int fixedW: root.showSeconds ? 225 : 195
+        readonly property int fixedW: root.showSeconds ? 210 : 184
         Layout.fillHeight: true
         Layout.minimumWidth: fixedW
         Layout.preferredWidth: fixedW
@@ -198,27 +189,30 @@ PlasmoidItem {
 
         Text {
             anchors.centerIn: parent
-            text: root.copiedNotice ? "COPIADO" : (root.shortDayText + " " + root.dayNumText + "  •  " + root.compactTimeText)
+            text: root.shortDayText + " " + root.dayNumText + "  •  " + root.compactTimeText
             color: root.mainColor
-            font.pixelSize: Math.max(12, Math.round(compactBox.height * 0.36))
+            font.pixelSize: Math.max(12, Math.round(compactBox.height * 0.35))
             font.weight: Font.DemiBold
-            font.letterSpacing: 1.2
+            font.letterSpacing: 1.0
             font.features: { "tnum": 1 }
         }
 
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.copyDateTime()
+            onClicked: root.expanded = !root.expanded
         }
     }
 
     fullRepresentation: Item {
         id: container
-        Layout.minimumWidth: 360; Layout.minimumHeight: 170
-        Layout.preferredWidth: 620; Layout.preferredHeight: 245
+        Layout.minimumWidth: root.inPanel ? 310 : 360
+        Layout.minimumHeight: root.inPanel ? 375 : 170
+        Layout.preferredWidth: root.inPanel ? 330 : 620
+        Layout.preferredHeight: root.inPanel ? 395 : 245
         clip: true
 
+        property real renderedDayWidth: 280
         readonly property int effectiveDaySize: root.autoScale
             ? Math.max(30, Math.min(124, Math.round(Math.min(width / 9.2, height * 0.38))))
             : root.manualDaySize
@@ -227,13 +221,312 @@ PlasmoidItem {
         onEffectiveDaySizeChanged: dayCanvas.requestPaint()
         onWidthChanged: dayCanvas.requestPaint()
 
+        Item {
+            id: modernCalendarView
+            anchors.fill: parent
+            anchors.margins: 16
+            visible: root.inPanel
+
+            property int viewYear: new Date().getFullYear()
+            property int viewMonth: new Date().getMonth()
+            property string selectedKey: ""
+            readonly property var fullMonthsEs: ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
+
+            function prevMonth() {
+                if (viewMonth === 0) { viewMonth = 11; viewYear -= 1; }
+                else { viewMonth -= 1; }
+            }
+
+            function nextMonth() {
+                if (viewMonth === 11) { viewMonth = 0; viewYear += 1; }
+                else { viewMonth += 1; }
+            }
+
+            function goToday() {
+                const now = new Date();
+                viewYear = now.getFullYear();
+                viewMonth = now.getMonth();
+                selectedKey = "";
+            }
+
+            readonly property var calendarCells: {
+                const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+                const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+                const daysInPrev = new Date(viewYear, viewMonth, 0).getDate();
+                const now = new Date();
+                const isCurrentMonth = (now.getFullYear() === viewYear && now.getMonth() === viewMonth);
+                const todayDate = now.getDate();
+
+                let cells = [];
+                for (let i = firstDay - 1; i >= 0; i--) {
+                    const d = daysInPrev - i;
+                    cells.push({ day: d, current: false, today: false, weekend: false, key: "p-" + d });
+                }
+                for (let d = 1; d <= daysInMonth; d++) {
+                    const dow = new Date(viewYear, viewMonth, d).getDay();
+                    cells.push({
+                        day: d,
+                        current: true,
+                        today: isCurrentMonth && d === todayDate,
+                        weekend: dow === 0 || dow === 6,
+                        key: viewYear + "-" + viewMonth + "-" + d
+                    });
+                }
+                let nextD = 1;
+                while (cells.length < 42) {
+                    cells.push({ day: nextD, current: false, today: false, weekend: false, key: "n-" + nextD });
+                    nextD++;
+                }
+                return cells;
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 10
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    radius: 12
+                    color: Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.10)
+                    border.width: 1
+                    border.color: Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.25)
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+
+                        Text {
+                            text: root.compactTimeText
+                            color: root.mediaBarColor
+                            font.pixelSize: 15
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.0
+                            font.features: { "tnum": 1 }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Text {
+                            text: root.shortDayText + "  •  " + root.dateText
+                            color: Kirigami.Theme.textColor
+                            opacity: 0.85
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 1.2
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Row {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            text: modernCalendarView.fullMonthsEs[modernCalendarView.viewMonth]
+                            color: Kirigami.Theme.textColor
+                            font.pixelSize: 15
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.8
+                        }
+                        Text {
+                            anchors.baseline: parent.children[0].baseline
+                            text: String(modernCalendarView.viewYear)
+                            color: root.mediaBarColor
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 1.5
+                        }
+                    }
+
+                    Rectangle {
+                        width: 48; height: 26; radius: 13
+                        color: todayHover.containsMouse
+                            ? Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.28)
+                            : Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.14)
+                        border.width: 1
+                        border.color: Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.45)
+                        Behavior on color { ColorAnimation { duration: 140 } }
+                        Text {
+                            anchors.centerIn: parent
+                            text: "Hoy"
+                            color: root.mediaBarColor
+                            font.pixelSize: 11
+                            font.bold: true
+                        }
+                        MouseArea {
+                            id: todayHover
+                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: modernCalendarView.goToday()
+                        }
+                    }
+
+                    Rectangle {
+                        width: 26; height: 26; radius: 13
+                        color: prevHover.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
+                        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                        Text { anchors.centerIn: parent; text: "‹"; color: Kirigami.Theme.textColor; font.pixelSize: 16; font.bold: true }
+                        MouseArea { id: prevHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: modernCalendarView.prevMonth() }
+                    }
+
+                    Rectangle {
+                        width: 26; height: 26; radius: 13
+                        color: nextHover.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
+                        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                        Text { anchors.centerIn: parent; text: "›"; color: Kirigami.Theme.textColor; font.pixelSize: 16; font.bold: true }
+                        MouseArea { id: nextHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: modernCalendarView.nextMonth() }
+                    }
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 7
+                    columnSpacing: 4
+                    Repeater {
+                        model: ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]
+                        delegate: Item {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 20
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData
+                                color: (index === 0 || index === 6) ? root.mediaBarColor : Kirigami.Theme.disabledTextColor
+                                opacity: (index === 0 || index === 6) ? 0.9 : 0.75
+                                font.pixelSize: 10
+                                font.weight: Font.Bold
+                                font.letterSpacing: 1.1
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Qt.rgba(1, 1, 1, 0.08)
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    columns: 7
+                    rowSpacing: 4
+                    columnSpacing: 4
+
+                    Repeater {
+                        model: modernCalendarView.calendarCells
+                        delegate: Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            radius: 10
+                            readonly property bool isSelected: modernCalendarView.selectedKey === modelData.key
+                            color: modelData.today
+                                ? root.mediaBarColor
+                                : (isSelected
+                                    ? Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.22)
+                                    : (dayHover.containsMouse && modelData.current ? Qt.rgba(1, 1, 1, 0.08) : "transparent"))
+                            border.width: (!modelData.today && isSelected) ? 1 : 0
+                            border.color: root.mediaBarColor
+
+                            Behavior on color { ColorAnimation { duration: 140 } }
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData.day
+                                color: modelData.today
+                                    ? "#0B0F19"
+                                    : (modelData.current
+                                        ? (modelData.weekend ? root.mediaBarColor : Kirigami.Theme.textColor)
+                                        : Kirigami.Theme.disabledTextColor)
+                                opacity: modelData.current ? 1.0 : 0.35
+                                font.pixelSize: 12
+                                font.weight: (modelData.today || isSelected) ? Font.Bold : Font.Medium
+                                font.features: { "tnum": 1 }
+                            }
+
+                            MouseArea {
+                                id: dayHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: modelData.current ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: {
+                                    if (modelData.current) {
+                                        modernCalendarView.selectedKey = (modernCalendarView.selectedKey === modelData.key) ? "" : modelData.key;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: root.metaBottomText.length > 0
+                    text: root.metaBottomText
+                    color: Kirigami.Theme.disabledTextColor
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 1.6
+                }
+            }
+        }
+
         ColumnLayout {
+            visible: !root.inPanel
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             spacing: Math.max(6, Math.round(container.effectiveDaySize * 0.10))
+
+            Item {
+                Layout.alignment: container.itemAlign
+                Layout.preferredWidth: container.renderedDayWidth
+                Layout.preferredHeight: 18
+
+                Row {
+                    id: eqRow
+                    anchors.centerIn: parent
+                    readonly property int barCount: 15
+                    spacing: Math.max(6, Math.floor((container.renderedDayWidth - (barCount * 4)) / (barCount - 1)))
+                    visible: root.showMusicPulse && root.isMusicPlaying
+
+                    Repeater {
+                        model: eqRow.barCount
+                        delegate: Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 4
+                            height: 4
+                            radius: 2
+                            color: root.mediaBarColor
+                            opacity: 0.9
+
+                            readonly property real envelope: Math.sin((index / (eqRow.barCount - 1)) * Math.PI) * 0.78 + 0.22
+                            readonly property real dynamicPeak: Math.abs(Math.sin(root.beatPhase + index * 0.85))
+
+                            SequentialAnimation on height {
+                                running: root.showMusicPulse && root.isMusicPlaying
+                                loops: Animation.Infinite
+                                NumberAnimation {
+                                    to: Math.max(5, Math.round((7 + dynamicPeak * 10) * envelope))
+                                    duration: Math.round(210 / Math.max(0.5, (root.activePlayer && root.activePlayer.rate ? root.activePlayer.rate : 1.0))) + ((index * 31) % 140)
+                                    easing.type: Easing.InOutSine
+                                }
+                                NumberAnimation {
+                                    to: 3
+                                    duration: Math.round(210 / Math.max(0.5, (root.activePlayer && root.activePlayer.rate ? root.activePlayer.rate : 1.0))) + ((index * 23) % 140)
+                                    easing.type: Easing.InOutSine
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Canvas {
                 id: dayCanvas
@@ -265,6 +558,7 @@ PlasmoidItem {
                         totalW += getAdvance(chars[i]) + (i < chars.length - 1 ? gap : 0);
                     }
 
+                    container.renderedDayWidth = Math.max(180, totalW);
                     let startX = (width - totalW) / 2;
                     if (root.alignMode === "left") startX = 6;
                     else if (root.alignMode === "right") startX = width - totalW - 6;
@@ -431,25 +725,17 @@ PlasmoidItem {
                 font.letterSpacing: 3.6
                 font.features: { "tnum": 1 }
                 style: Text.Outline; styleColor: "#88000000"
-                MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: root.copyDateTime()
-                }
             }
 
             Text {
                 Layout.alignment: container.itemAlign
-                text: root.copiedNotice ? "—  COPIADO AL PORTAPAPELES  —" : root.timeText
+                text: root.timeText
                 color: root.mainColor
                 font.pixelSize: Math.max(12, Math.round(container.effectiveDaySize * 0.22))
                 font.weight: Font.Medium
                 font.letterSpacing: 3.2
                 font.features: { "tnum": 1 }
                 style: Text.Outline; styleColor: "#88000000"
-                MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: root.copyDateTime()
-                }
             }
 
             Text {
@@ -467,30 +753,6 @@ PlasmoidItem {
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                     onClicked: { root.fetchWeather(); root.checkBattery(); }
-                }
-            }
-
-            Item {
-                Layout.alignment: container.itemAlign
-                Layout.preferredWidth: 38
-                Layout.preferredHeight: 12
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 5
-                    visible: root.showMusicPulse && root.isMusicPlaying
-                    Repeater {
-                        model: 5
-                        delegate: Rectangle {
-                            width: 3; height: 8; radius: 1.5
-                            color: root.mainColor; opacity: 0.78
-                            SequentialAnimation on height {
-                                running: root.showMusicPulse && root.isMusicPlaying
-                                loops: Animation.Infinite
-                                NumberAnimation { to: 3 + (index % 3) * 3; duration: 280 + index * 70 }
-                                NumberAnimation { to: 10 - (index % 2) * 3; duration: 280 + index * 70 }
-                            }
-                        }
-                    }
                 }
             }
         }

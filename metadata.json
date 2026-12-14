@@ -3,11 +3,11 @@
     "KPlugin": {
         "Authors": [{ "Name": "ManuelDev (joker627)" }],
         "Category": "Date and Time",
-        "Description": "Minimalist Anurati-style geometric desktop clock in Spanish with weather, battery indicator and MPRIS pulse for KDE Plasma 6",
+        "Description": "Minimalist Anurati-style geometric desktop clock in Spanish with top MPRIS equalizer, weather, battery indicator and modern calendar popup for KDE Plasma 6",
         "Icon": "only-clock",
         "Id": "org.manueldev.onlyclock",
         "Name": "Only Clock ES",
-        "Version": "1.3.0"
+        "Version": "1.4.2"
     },
     "X-Plasma-API-Minimum-Version": "6.0"
 }

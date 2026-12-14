@@ -14,5 +14,7 @@
     <entry name="cityName" type="String"><default>Valledupar</default></entry>
     <entry name="showBattery" type="Bool"><default>true</default></entry>
     <entry name="showMusicPulse" type="Bool"><default>true</default></entry>
+    <entry name="mediaUseAccent" type="Bool"><default>true</default></entry>
+    <entry name="mediaColor" type="String"><default>#38BDF8</default></entry>
   </group>
 </kcfg>

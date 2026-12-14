@@ -17,6 +17,8 @@ KCM.SimpleKCM {
     property alias cfg_cityName: cityField.text
     property alias cfg_showBattery: batteryCheck.checked
     property alias cfg_showMusicPulse: pulseCheck.checked
+    property alias cfg_mediaUseAccent: mediaAccentCheck.checked
+    property alias cfg_mediaColor: mediaColorField.text
 
     Kirigami.FormLayout {
         QQC2.ComboBox {
@@ -41,9 +43,23 @@ KCM.SimpleKCM {
         QQC2.CheckBox { id: showCityCheck; enabled: weatherCheck.checked; Kirigami.FormData.label: "Ubicación:"; text: "Mostrar nombre de la ciudad" }
         QQC2.TextField { id: cityField; enabled: weatherCheck.checked; Kirigami.FormData.label: "Ciudad (Open-Meteo):"; placeholderText: "Valledupar" }
         QQC2.CheckBox { id: batteryCheck; Kirigami.FormData.label: "Batería:"; text: "Mostrar porcentaje (solo si hay batería)" }
-        QQC2.CheckBox { id: pulseCheck; Kirigami.FormData.label: "Música:"; text: "Pulso MPRIS al reproducir audio" }
+        QQC2.CheckBox { id: pulseCheck; Kirigami.FormData.label: "Música:"; text: "Ecualizador MPRIS encima del día" }
+        QQC2.CheckBox { id: mediaAccentCheck; enabled: pulseCheck.checked; Kirigami.FormData.label: "Color barra:"; text: "Usar color de acento del sistema" }
         RowLayout {
-            Kirigami.FormData.label: "Color:"
+            enabled: pulseCheck.checked && !mediaAccentCheck.checked
+            Kirigami.FormData.label: "Tono barra:"
+            QQC2.TextField { id: mediaColorField; implicitWidth: 100 }
+            Repeater {
+                model: ["#38BDF8", "#34D399", "#A855F7", "#F43F5E", "#FFFFFF"]
+                delegate: QQC2.ToolButton {
+                    implicitWidth: 26; implicitHeight: 26
+                    background: Rectangle { radius: 13; color: modelData; border.width: 1; border.color: "#64748B" }
+                    onClicked: mediaColorField.text = modelData
+                }
+            }
+        }
+        RowLayout {
+            Kirigami.FormData.label: "Color texto:"
             QQC2.TextField { id: colorField; implicitWidth: 100 }
             Repeater {
                 model: ["#FFFFFF", "#38BDF8", "#A855F7", "#34D399", "#F43F5E"]
