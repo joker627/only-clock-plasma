@@ -1,13 +1,20 @@
 {
     "KPackageStructure": "Plasma/Applet",
     "KPlugin": {
-        "Authors": [{ "Name": "ManuelDev (joker627)" }],
+        "Authors": [
+            {
+                "Name": "ManuelDev (joker627)"
+            }
+        ],
+        "BugReportUrl": "https://github.com/joker627/only-clock-plasma/issues",
         "Category": "Date and Time",
-        "Description": "Minimalist Anurati-style geometric desktop clock in Spanish with top MPRIS equalizer, weather, battery indicator and modern calendar popup for KDE Plasma 6",
+        "Description": "Minimalist Anurati-style geometric desktop clock in Spanish with top MPRIS equalizer, Open-Meteo weather, battery indicator and modern calendar popup for KDE Plasma 6",
         "Icon": "only-clock",
         "Id": "org.manueldev.onlyclock",
+        "License": "GPL-3.0-or-later",
         "Name": "Only Clock ES",
-        "Version": "1.5.2"
+        "Version": "1.6.0",
+        "Website": "https://github.com/joker627/only-clock-plasma"
     },
     "X-Plasma-API-Minimum-Version": "6.0"
 }

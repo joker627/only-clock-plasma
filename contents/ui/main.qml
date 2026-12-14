@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -15,19 +16,24 @@ PlasmoidItem {
     readonly property bool use24Hour: Plasmoid.configuration.use24Hour || false
     readonly property bool showSeconds: Plasmoid.configuration.showSeconds || false
     readonly property bool stencilStyle: Plasmoid.configuration.stencilStyle !== undefined ? Plasmoid.configuration.stencilStyle : true
+    readonly property bool textShadow: Plasmoid.configuration.textShadow !== undefined ? Plasmoid.configuration.textShadow : true
     readonly property bool autoScale: Plasmoid.configuration.autoScale !== undefined ? Plasmoid.configuration.autoScale : true
     readonly property int manualDaySize: Plasmoid.configuration.dayScale || 68
     readonly property bool useThemeColor: Plasmoid.configuration.useThemeColor !== undefined ? Plasmoid.configuration.useThemeColor : true
     readonly property color mainColor: useThemeColor ? Kirigami.Theme.textColor : (Plasmoid.configuration.textColor || "#FFFFFF")
     readonly property color mediaBarColor: useThemeColor ? Kirigami.Theme.highlightColor : mainColor
     readonly property string alignMode: Plasmoid.configuration.alignmentMode || "center"
+    readonly property bool weekStartsMonday: Plasmoid.configuration.weekStartsMonday !== undefined ? Plasmoid.configuration.weekStartsMonday : true
     readonly property bool showWeather: Plasmoid.configuration.showWeather !== undefined ? Plasmoid.configuration.showWeather : true
     readonly property bool showCityName: Plasmoid.configuration.showCityName !== undefined ? Plasmoid.configuration.showCityName : true
     readonly property string cityName: Plasmoid.configuration.cityName || "Valledupar"
     readonly property bool showBattery: Plasmoid.configuration.showBattery !== undefined ? Plasmoid.configuration.showBattery : true
     readonly property bool alwaysShowEq: Plasmoid.configuration.alwaysShowEq || false
     readonly property bool showMusicPulse: Plasmoid.configuration.showMusicPulse !== undefined ? Plasmoid.configuration.showMusicPulse : true
+    readonly property bool showMediaInfo: Plasmoid.configuration.showMediaInfo !== undefined ? Plasmoid.configuration.showMediaInfo : true
+    readonly property bool enablePlayerctlFallback: Plasmoid.configuration.enablePlayerctlFallback || false
 
+    property string currentDateKey: ""
     property string dayText: ""
     property string shortDayText: ""
     property string dayNumText: ""
@@ -37,15 +43,18 @@ PlasmoidItem {
     property string weatherLine: ""
     property string batteryBadge: ""
     property bool weatherRefreshing: false
+    property int weatherRetryStep: 0
     property real beatPhase: 0.0
 
     property real cachedLat: NaN
     property real cachedLon: NaN
     property string cachedCityQuery: ""
+    property string cachedDisplayCity: ""
 
     readonly property var daysEs: ["DOMINGO", "LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO"]
     readonly property var shortDaysEs: ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]
     readonly property var monthsEs: ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"]
+    readonly property var retryBackoffsMs: [15000, 60000, 300000]
 
     Mpris.Mpris2Model { id: mprisModel }
     readonly property var activePlayer: mprisModel.currentPlayer
@@ -53,11 +62,17 @@ PlasmoidItem {
 
     readonly property bool isMusicPlaying: {
         if (activePlayer && activePlayer.playbackStatus === Mpris.PlaybackStatus.Playing) return true;
-        if (mprisModel.playbackStatus === Mpris.PlaybackStatus.Playing) return true;
-        return fallbackPlaying;
+        return enablePlayerctlFallback && fallbackPlaying;
     }
     readonly property bool shouldShowEq: root.showMusicPulse && (root.isMusicPlaying || root.alwaysShowEq)
     readonly property real playbackRate: (activePlayer && activePlayer.rate) ? activePlayer.rate : 1.0
+    readonly property string mediaTrackLabel: {
+        if (!activePlayer) return "";
+        const track = (activePlayer.track || "").trim();
+        const artist = (activePlayer.artist || "").trim();
+        if (artist && track) return artist + " — " + track;
+        return track || artist;
+    }
 
     Plasma5Support.DataSource {
         id: mediaFallbackSource
@@ -72,34 +87,44 @@ PlasmoidItem {
 
     Timer {
         interval: 1500
-        running: root.showMusicPulse && !root.alwaysShowEq
+        running: root.enablePlayerctlFallback && root.showMusicPulse && !root.alwaysShowEq
         repeat: true
         triggeredOnStart: true
         onTriggered: mediaFallbackSource.connectSource("playerctl -a status 2>/dev/null")
     }
 
     Plasma5Support.DataSource {
-        id: batterySource
-        engine: "executable"
-        connectedSources: []
-        onNewData: function(sourceName, data) {
-            const out = (data["stdout"] || "").trim();
-            if (out && !isNaN(parseInt(out))) {
-                root.batteryBadge = "BAT " + parseInt(out) + "%";
-            } else {
-                root.batteryBadge = "";
-            }
-            disconnectSource(sourceName);
+        id: pmSource
+        engine: "powermanagement"
+        connectedSources: root.showBattery ? ["Battery"] : []
+        onDataChanged: root.refreshBattery()
+        onSourceAdded: function(source) {
+            if (source === "Battery" && root.showBattery) connectSource("Battery");
         }
     }
 
-    function checkBattery() {
-        if (!showBattery) { batteryBadge = ""; return; }
-        batterySource.connectSource("cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n 1");
+    function refreshBattery() {
+        if (!showBattery) {
+            batteryBadge = "";
+            return;
+        }
+        const bat = pmSource.data["Battery"];
+        if (!bat || !bat["Has Cumulative"]) {
+            batteryBadge = "";
+            return;
+        }
+        const pct = parseInt(bat["Percent"]);
+        if (isNaN(pct)) {
+            batteryBadge = "";
+            return;
+        }
+        const state = bat["State"] || "";
+        const prefix = (state === "Charging") ? "⚡ " : "";
+        batteryBadge = prefix + "BAT " + pct + "%";
     }
 
-    function weatherLabel(code) {
-        if (code === 0) return "DESPEJADO";
+    function weatherLabel(code, isDay) {
+        if (code === 0) return (isDay === 0) ? "NOCHE DESPEJADA" : "DESPEJADO";
         if (code <= 3) return "NUBLADO";
         if (code <= 48) return "NIEBLA";
         if (code <= 67) return "LLUVIA";
@@ -108,69 +133,114 @@ PlasmoidItem {
         return "TORMENTA";
     }
 
-    function requestForecast(lat, lon) {
+    function scheduleWeatherRetry() {
+        if (!showWeather || weatherRetryStep >= retryBackoffsMs.length) return;
+        weatherRetryTimer.interval = retryBackoffsMs[weatherRetryStep];
+        weatherRetryStep += 1;
+        weatherRetryTimer.restart();
+    }
+
+    function requestForecast(lat, lon, displayCity) {
         const wXhr = new XMLHttpRequest();
-        wXhr.open("GET", "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&current_weather=true");
+        wXhr.open("GET", "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&current=temperature_2m,weather_code,is_day");
         wXhr.onreadystatechange = function() {
             if (wXhr.readyState === XMLHttpRequest.DONE) {
                 weatherRefreshing = false;
                 if (wXhr.status === 200) {
                     try {
                         const w = JSON.parse(wXhr.responseText);
-                        if (w.current_weather) {
-                            const base = Math.round(w.current_weather.temperature) + "°C " + weatherLabel(w.current_weather.weathercode);
-                            weatherLine = showCityName ? (base + "  •  " + cityName.trim().toUpperCase()) : base;
+                        if (w.current && w.current.temperature_2m !== undefined) {
+                            const temp = Math.round(w.current.temperature_2m);
+                            const code = w.current.weather_code !== undefined ? w.current.weather_code : 0;
+                            const isDay = w.current.is_day !== undefined ? w.current.is_day : 1;
+                            const base = temp + "°C " + weatherLabel(code, isDay);
+                            const labelCity = (displayCity || cityName.trim()).toUpperCase();
+                            weatherLine = showCityName ? (base + "  •  " + labelCity) : base;
+                            weatherRetryStep = 0;
+                            weatherRetryTimer.stop();
+                            return;
                         }
                     } catch (e) {}
                 }
+                scheduleWeatherRetry();
             }
         };
         wXhr.send();
     }
 
     function fetchWeather() {
-        const q = cityName.trim();
-        if (!showWeather || !q) { weatherLine = ""; return; }
-        weatherRefreshing = true;
-        if (!isNaN(cachedLat) && !isNaN(cachedLon) && cachedCityQuery === q.toLowerCase()) {
-            requestForecast(cachedLat, cachedLon);
+        const rawQuery = cityName.trim();
+        if (!showWeather || !rawQuery) {
+            weatherLine = "";
+            weatherRefreshing = false;
+            weatherRetryTimer.stop();
             return;
         }
+        weatherRefreshing = true;
+        const normalizedQuery = rawQuery.toLowerCase();
+        if (!isNaN(cachedLat) && !isNaN(cachedLon) && cachedCityQuery === normalizedQuery) {
+            requestForecast(cachedLat, cachedLon, cachedDisplayCity);
+            return;
+        }
+
+        const parts = rawQuery.split(",");
+        const searchName = parts[0].trim();
+        const regionHint = parts.length > 1 ? parts.slice(1).join(" ").trim().toLowerCase() : "";
+        if (!searchName) {
+            weatherRefreshing = false;
+            return;
+        }
+
         const geoXhr = new XMLHttpRequest();
-        geoXhr.open("GET", "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(q) + "&count=1&language=es");
+        geoXhr.open("GET", "https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(searchName) + "&count=5&language=es");
         geoXhr.onreadystatechange = function() {
             if (geoXhr.readyState === XMLHttpRequest.DONE) {
                 if (geoXhr.status === 200) {
                     try {
                         const g = JSON.parse(geoXhr.responseText);
                         if (g.results && g.results.length > 0) {
-                            cachedLat = g.results[0].latitude;
-                            cachedLon = g.results[0].longitude;
-                            cachedCityQuery = q.toLowerCase();
-                            requestForecast(cachedLat, cachedLon);
+                            let match = g.results[0];
+                            if (regionHint) {
+                                for (let i = 0; i < g.results.length; i++) {
+                                    const r = g.results[i];
+                                    const haystack = [r.country || "", r.country_code || "", r.admin1 || ""].join(" ").toLowerCase();
+                                    if (haystack.indexOf(regionHint) !== -1) {
+                                        match = r;
+                                        break;
+                                    }
+                                }
+                            }
+                            cachedLat = match.latitude;
+                            cachedLon = match.longitude;
+                            cachedCityQuery = normalizedQuery;
+                            cachedDisplayCity = (match.name || searchName).toUpperCase();
+                            requestForecast(cachedLat, cachedLon, cachedDisplayCity);
                             return;
                         }
                     } catch (e) {}
                 }
                 weatherRefreshing = false;
+                scheduleWeatherRetry();
             }
         };
         geoXhr.send();
     }
 
     function updateClock() {
-        if (isMusicPlaying) {
-            beatPhase = (beatPhase + 1.35 * playbackRate) % (Math.PI * 2);
-        }
         const now = new Date();
+        const newDateKey = now.getFullYear() + "-" + (now.getMonth() + 1) + "-" + now.getDate();
         const newDay = daysEs[now.getDay()];
-        if (newDay !== dayText) {
+
+        if (newDateKey !== currentDateKey || newDay !== dayText) {
+            currentDateKey = newDateKey;
             dayText = newDay;
             shortDayText = shortDaysEs[now.getDay()];
             dayCanvas.requestPaint();
         }
+
         dayNumText = String(now.getDate()).padStart(2, "0");
         dateText = dayNumText + " " + monthsEs[now.getMonth()] + " " + now.getFullYear();
+
         let h = now.getHours();
         const m = String(now.getMinutes()).padStart(2, "0");
         const s = String(now.getSeconds()).padStart(2, "0");
@@ -191,41 +261,52 @@ PlasmoidItem {
         return parts.join("  •  ");
     }
 
-    Component.onCompleted: { updateClock(); fetchWeather(); checkBattery(); }
-    onCityNameChanged: { cachedLat = NaN; cachedLon = NaN; fetchWeather(); }
-    onShowWeatherChanged: { if (showWeather) fetchWeather(); else weatherLine = ""; }
+    Component.onCompleted: { updateClock(); fetchWeather(); refreshBattery(); }
+    onCityNameChanged: { cachedLat = NaN; cachedLon = NaN; cachedDisplayCity = ""; weatherRetryStep = 0; fetchWeather(); }
+    onShowWeatherChanged: { if (showWeather) { weatherRetryStep = 0; fetchWeather(); } else { weatherLine = ""; weatherRetryTimer.stop(); } }
     onShowCityNameChanged: fetchWeather()
-    onShowBatteryChanged: checkBattery()
+    onShowBatteryChanged: refreshBattery()
     onStencilStyleChanged: dayCanvas.requestPaint()
+    onTextShadowChanged: dayCanvas.requestPaint()
     onMainColorChanged: dayCanvas.requestPaint()
+    onAlignModeChanged: dayCanvas.requestPaint()
+    onEnablePlayerctlFallbackChanged: { if (!enablePlayerctlFallback) fallbackPlaying = false; }
 
     Timer { interval: 1000; running: true; repeat: true; onTriggered: root.updateClock() }
     Timer { interval: 1800000; running: root.showWeather; repeat: true; onTriggered: root.fetchWeather() }
-    Timer { interval: 60000; running: root.showBattery; repeat: true; onTriggered: root.checkBattery() }
+    Timer { id: weatherRetryTimer; running: false; repeat: false; onTriggered: root.fetchWeather() }
 
     compactRepresentation: Item {
         id: compactBox
-        readonly property int fixedW: root.showSeconds ? 210 : 184
         Layout.fillHeight: true
-        Layout.minimumWidth: fixedW
-        Layout.preferredWidth: fixedW
-        Layout.maximumWidth: fixedW
+        Layout.minimumWidth: Math.max(120, Math.ceil(compactLabel.implicitWidth) + 18)
+        Layout.preferredWidth: Layout.minimumWidth
+        Layout.maximumWidth: Layout.minimumWidth
         clip: true
 
-        Text {
-            anchors.centerIn: parent
-            text: root.shortDayText + " " + root.dayNumText + "  •  " + root.compactTimeText
-            color: root.mainColor
-            font.pixelSize: Math.max(12, Math.round(compactBox.height * 0.35))
-            font.weight: Font.DemiBold
-            font.letterSpacing: 1.0
-            font.features: { "tnum": 1 }
-        }
-
-        MouseArea {
+        PlasmaCore.ToolTipArea {
             anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.expanded = !root.expanded
+            mainText: root.dayText + "  •  " + root.dateText
+            subText: root.metaBottomText.length > 0
+                ? (root.metaBottomText + "\nClick para abrir calendario")
+                : "Click para abrir calendario"
+
+            Text {
+                id: compactLabel
+                anchors.centerIn: parent
+                text: root.shortDayText + " " + root.dayNumText + "  •  " + root.compactTimeText
+                color: root.mainColor
+                font.pixelSize: Math.max(12, Math.round(compactBox.height * 0.35))
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.0
+                font.features: { "tnum": 1 }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.expanded = !root.expanded
+            }
         }
     }
 
@@ -256,10 +337,25 @@ PlasmoidItem {
             property int viewYear: new Date().getFullYear()
             property int viewMonth: new Date().getMonth()
             property string selectedKey: ""
+            property int selectedYear: 0
+            property int selectedMonth: 0
+            property int selectedDay: 0
             property string selectedBadgeText: ""
             readonly property var fullMonthsEs: ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
+            readonly property var headerDays: root.weekStartsMonday
+                ? ["LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM"]
+                : ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]
+
+            readonly property bool isMediaLight: (root.mediaBarColor.r * 0.299 + root.mediaBarColor.g * 0.587 + root.mediaBarColor.b * 0.114) > 0.55
+            readonly property color todayTextColor: isMediaLight ? "#0B0F19" : "#FFFFFF"
+            readonly property color subtleTint: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.05)
+            readonly property color subtleHoverTint: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.11)
+            readonly property color subtleBorder: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.14)
 
             function updateSelectedBadge(year, month, day) {
+                selectedYear = year;
+                selectedMonth = month;
+                selectedDay = day;
                 const now = new Date();
                 const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
                 const targetMid = new Date(year, month, day);
@@ -292,8 +388,23 @@ PlasmoidItem {
                 selectedBadgeText = "";
             }
 
+            Connections {
+                target: root
+                function onCurrentDateKeyChanged() {
+                    if (modernCalendarView.selectedKey.length > 0) {
+                        modernCalendarView.updateSelectedBadge(
+                            modernCalendarView.selectedYear,
+                            modernCalendarView.selectedMonth,
+                            modernCalendarView.selectedDay
+                        );
+                    }
+                }
+            }
+
             readonly property var calendarCells: {
-                const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+                const _dateDependency = root.currentDateKey;
+                const rawFirst = new Date(viewYear, viewMonth, 1).getDay();
+                const leadDays = root.weekStartsMonday ? ((rawFirst + 6) % 7) : rawFirst;
                 const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
                 const daysInPrev = new Date(viewYear, viewMonth, 0).getDate();
                 const now = new Date();
@@ -301,7 +412,7 @@ PlasmoidItem {
                 const todayDate = now.getDate();
 
                 let cells = [];
-                for (let i = firstDay - 1; i >= 0; i--) {
+                for (let i = leadDays - 1; i >= 0; i--) {
                     const d = daysInPrev - i;
                     cells.push({ day: d, current: false, today: false, weekend: false, key: "p-" + d });
                 }
@@ -370,6 +481,7 @@ PlasmoidItem {
                         Layout.fillWidth: true
                         spacing: 8
                         Text {
+                            id: monthHeading
                             text: modernCalendarView.fullMonthsEs[modernCalendarView.viewMonth]
                             color: Kirigami.Theme.textColor
                             font.pixelSize: 15
@@ -377,7 +489,7 @@ PlasmoidItem {
                             font.letterSpacing: 1.8
                         }
                         Text {
-                            anchors.baseline: parent.children[0].baseline
+                            anchors.baseline: monthHeading.baseline
                             text: String(modernCalendarView.viewYear)
                             color: root.mediaBarColor
                             font.pixelSize: 13
@@ -387,7 +499,9 @@ PlasmoidItem {
                     }
 
                     Rectangle {
-                        width: 48; height: 26; radius: 13
+                        Layout.preferredWidth: 48
+                        Layout.preferredHeight: 26
+                        radius: 13
                         color: todayHover.containsMouse
                             ? Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.28)
                             : Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.14)
@@ -409,17 +523,23 @@ PlasmoidItem {
                     }
 
                     Rectangle {
-                        width: 26; height: 26; radius: 13
-                        color: prevHover.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
-                        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 26
+                        radius: 13
+                        color: prevHover.containsMouse ? modernCalendarView.subtleHoverTint : modernCalendarView.subtleTint
+                        border.width: 1
+                        border.color: modernCalendarView.subtleBorder
                         Text { anchors.centerIn: parent; text: "‹"; color: Kirigami.Theme.textColor; font.pixelSize: 16; font.bold: true }
                         MouseArea { id: prevHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: modernCalendarView.prevMonth() }
                     }
 
                     Rectangle {
-                        width: 26; height: 26; radius: 13
-                        color: nextHover.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
-                        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.10)
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 26
+                        radius: 13
+                        color: nextHover.containsMouse ? modernCalendarView.subtleHoverTint : modernCalendarView.subtleTint
+                        border.width: 1
+                        border.color: modernCalendarView.subtleBorder
                         Text { anchors.centerIn: parent; text: "›"; color: Kirigami.Theme.textColor; font.pixelSize: 16; font.bold: true }
                         MouseArea { id: nextHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: modernCalendarView.nextMonth() }
                     }
@@ -430,15 +550,18 @@ PlasmoidItem {
                     columns: 7
                     columnSpacing: 4
                     Repeater {
-                        model: ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]
+                        model: modernCalendarView.headerDays
                         delegate: Item {
+                            required property int index
+                            required property string modelData
+                            readonly property bool isWeekendHeader: root.weekStartsMonday ? (index >= 5) : (index === 0 || index === 6)
                             Layout.fillWidth: true
                             Layout.preferredHeight: 20
                             Text {
                                 anchors.centerIn: parent
-                                text: modelData
-                                color: (index === 0 || index === 6) ? root.mediaBarColor : Kirigami.Theme.disabledTextColor
-                                opacity: (index === 0 || index === 6) ? 0.9 : 0.75
+                                text: parent.modelData
+                                color: parent.isWeekendHeader ? root.mediaBarColor : Kirigami.Theme.disabledTextColor
+                                opacity: parent.isWeekendHeader ? 0.9 : 0.75
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
                                 font.letterSpacing: 1.1
@@ -450,7 +573,7 @@ PlasmoidItem {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 1
-                    color: Qt.rgba(1, 1, 1, 0.08)
+                    color: modernCalendarView.subtleBorder
                 }
 
                 GridLayout {
@@ -463,6 +586,8 @@ PlasmoidItem {
                     Repeater {
                         model: modernCalendarView.calendarCells
                         delegate: Rectangle {
+                            id: cellRect
+                            required property var modelData
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             radius: 10
@@ -471,7 +596,7 @@ PlasmoidItem {
                                 ? root.mediaBarColor
                                 : (isSelected
                                     ? Qt.rgba(root.mediaBarColor.r, root.mediaBarColor.g, root.mediaBarColor.b, 0.22)
-                                    : (dayHover.containsMouse && modelData.current ? Qt.rgba(1, 1, 1, 0.08) : "transparent"))
+                                    : (dayHover.containsMouse && modelData.current ? modernCalendarView.subtleHoverTint : "transparent"))
                             border.width: (!modelData.today && isSelected) ? 1 : 0
                             border.color: root.mediaBarColor
 
@@ -479,15 +604,15 @@ PlasmoidItem {
 
                             Text {
                                 anchors.centerIn: parent
-                                text: modelData.day
-                                color: modelData.today
-                                    ? "#0B0F19"
-                                    : (modelData.current
-                                        ? (modelData.weekend ? root.mediaBarColor : Kirigami.Theme.textColor)
+                                text: cellRect.modelData.day
+                                color: cellRect.modelData.today
+                                    ? modernCalendarView.todayTextColor
+                                    : (cellRect.modelData.current
+                                        ? (cellRect.modelData.weekend ? root.mediaBarColor : Kirigami.Theme.textColor)
                                         : Kirigami.Theme.disabledTextColor)
-                                opacity: modelData.current ? 1.0 : 0.35
+                                opacity: cellRect.modelData.current ? 1.0 : 0.35
                                 font.pixelSize: 12
-                                font.weight: (modelData.today || isSelected) ? Font.Bold : Font.Medium
+                                font.weight: (cellRect.modelData.today || cellRect.isSelected) ? Font.Bold : Font.Medium
                                 font.features: { "tnum": 1 }
                             }
 
@@ -495,15 +620,15 @@ PlasmoidItem {
                                 id: dayHover
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: modelData.current ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                cursorShape: cellRect.modelData.current ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onClicked: {
-                                    if (modelData.current) {
-                                        if (modernCalendarView.selectedKey === modelData.key) {
+                                    if (cellRect.modelData.current) {
+                                        if (modernCalendarView.selectedKey === cellRect.modelData.key) {
                                             modernCalendarView.selectedKey = "";
                                             modernCalendarView.selectedBadgeText = "";
                                         } else {
-                                            modernCalendarView.selectedKey = modelData.key;
-                                            modernCalendarView.updateSelectedBadge(modernCalendarView.viewYear, modernCalendarView.viewMonth, modelData.day);
+                                            modernCalendarView.selectedKey = cellRect.modelData.key;
+                                            modernCalendarView.updateSelectedBadge(modernCalendarView.viewYear, modernCalendarView.viewMonth, cellRect.modelData.day);
                                         }
                                     }
                                 }
@@ -520,6 +645,15 @@ PlasmoidItem {
                     font.pixelSize: 10
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1.6
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.weatherRetryStep = 0;
+                            root.fetchWeather();
+                            root.refreshBattery();
+                        }
+                    }
                 }
             }
         }
@@ -540,35 +674,59 @@ PlasmoidItem {
 
                 Timer {
                     interval: 110
-                    running: root.shouldShowEq && !root.inPanel
+                    running: root.shouldShowEq && !root.inPanel && (root.isMusicPlaying || root.alwaysShowEq)
                     repeat: true
-                    onTriggered: root.beatPhase = (root.beatPhase + 0.55 * root.playbackRate) % (Math.PI * 2)
+                    onTriggered: {
+                        const step = root.isMusicPlaying ? (0.55 * root.playbackRate) : 0.18;
+                        root.beatPhase = (root.beatPhase + step) % (Math.PI * 2);
+                    }
                 }
 
-                Row {
-                    id: eqRow
-                    anchors.centerIn: parent
-                    height: parent.height
-                    readonly property int barCount: 15
-                    spacing: Math.max(6, Math.floor((container.renderedDayWidth - (barCount * 4)) / (barCount - 1)))
-                    visible: root.shouldShowEq
+                PlasmaCore.ToolTipArea {
+                    anchors.fill: parent
+                    enabled: root.shouldShowEq && root.showMediaInfo
+                    mainText: root.mediaTrackLabel.length > 0 ? root.mediaTrackLabel : "Reproductor multimedia"
+                    subText: (root.activePlayer && root.activePlayer.canControl) ? "Click para reproducir / pausar" : ""
 
-                    Repeater {
-                        model: eqRow.barCount
-                        delegate: Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 4
-                            radius: 2
-                            color: root.mainColor
-                            opacity: 0.90
+                    Row {
+                        id: eqRow
+                        anchors.centerIn: parent
+                        height: parent.height
+                        readonly property int barCount: 15
+                        spacing: Math.max(6, Math.floor((container.renderedDayWidth - (barCount * 4)) / (barCount - 1)))
+                        visible: root.shouldShowEq
 
-                            readonly property real envelope: Math.sin((index / (eqRow.barCount - 1)) * Math.PI) * 0.78 + 0.22
-                            readonly property real wave: Math.abs(Math.sin(root.beatPhase * 1.4 + index * 0.75)) * 0.65
-                                                       + Math.abs(Math.cos(root.beatPhase * 0.9 - index * 1.15)) * 0.35
-                            height: Math.max(4, Math.round((4 + wave * 14) * envelope))
+                        Repeater {
+                            model: eqRow.barCount
+                            delegate: Rectangle {
+                                required property int index
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 4
+                                radius: 2
+                                color: root.mainColor
+                                opacity: root.isMusicPlaying ? 0.90 : 0.45
 
-                            Behavior on height {
-                                NumberAnimation { duration: 105; easing.type: Easing.OutQuad }
+                                readonly property real envelope: Math.sin((index / (eqRow.barCount - 1)) * Math.PI) * 0.78 + 0.22
+                                readonly property real wave: root.isMusicPlaying
+                                    ? (Math.abs(Math.sin(root.beatPhase * 1.4 + index * 0.75)) * 0.65
+                                       + Math.abs(Math.cos(root.beatPhase * 0.9 - index * 1.15)) * 0.35)
+                                    : (Math.abs(Math.sin(root.beatPhase + index * 0.45)) * 0.25)
+                                height: Math.max(4, Math.round((4 + wave * 14) * envelope))
+
+                                Behavior on height {
+                                    NumberAnimation { duration: 105; easing.type: Easing.OutQuad }
+                                }
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: root.shouldShowEq && root.showMediaInfo && !!root.activePlayer && root.activePlayer.canControl
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: {
+                            if (root.activePlayer && root.activePlayer.canControl) {
+                                root.activePlayer.PlayPause();
                             }
                         }
                     }
@@ -581,6 +739,8 @@ PlasmoidItem {
                 Layout.preferredHeight: Math.round(container.effectiveDaySize * 1.24)
                 antialiasing: true
                 renderTarget: Canvas.FramebufferObject
+
+                onHeightChanged: requestPaint()
 
                 onPaint: {
                     const ctx = getContext("2d");
@@ -615,9 +775,15 @@ PlasmoidItem {
                     const midY = top + glyphH * 0.5;
 
                     ctx.save();
-                    ctx.shadowColor = "rgba(0, 0, 0, 0.52)";
-                    ctx.shadowBlur = Math.max(6, fSize * 0.14);
-                    ctx.shadowOffsetY = 3;
+                    if (root.textShadow) {
+                        ctx.shadowColor = "rgba(0, 0, 0, 0.52)";
+                        ctx.shadowBlur = Math.max(6, fSize * 0.14);
+                        ctx.shadowOffsetY = 3;
+                    } else {
+                        ctx.shadowColor = "transparent";
+                        ctx.shadowBlur = 0;
+                        ctx.shadowOffsetY = 0;
+                    }
 
                     if (!root.stencilStyle) {
                         ctx.font = "800 " + fSize + "px sans-serif";
@@ -771,7 +937,8 @@ PlasmoidItem {
                 font.weight: Font.Bold
                 font.letterSpacing: 3.6
                 font.features: { "tnum": 1 }
-                style: Text.Outline; styleColor: "#88000000"
+                style: root.textShadow ? Text.Outline : Text.Normal
+                styleColor: "#88000000"
             }
 
             Text {
@@ -782,7 +949,8 @@ PlasmoidItem {
                 font.weight: Font.Medium
                 font.letterSpacing: 3.2
                 font.features: { "tnum": 1 }
-                style: Text.Outline; styleColor: "#88000000"
+                style: root.textShadow ? Text.Outline : Text.Normal
+                styleColor: "#88000000"
             }
 
             Text {
@@ -795,11 +963,17 @@ PlasmoidItem {
                 font.weight: Font.DemiBold
                 font.letterSpacing: 2.8
                 font.features: { "tnum": 1 }
-                style: Text.Outline; styleColor: "#88000000"
+                style: root.textShadow ? Text.Outline : Text.Normal
+                styleColor: "#88000000"
                 Behavior on opacity { NumberAnimation { duration: 180 } }
                 MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: { root.fetchWeather(); root.checkBattery(); }
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.weatherRetryStep = 0;
+                        root.fetchWeather();
+                        root.refreshBattery();
+                    }
                 }
             }
         }
