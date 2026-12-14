@@ -10,6 +10,7 @@ KCM.SimpleKCM {
     property alias cfg_stencilStyle: stencilCheck.checked
     property alias cfg_autoScale: autoScaleCheck.checked
     property int cfg_dayScale: 68
+    property alias cfg_useThemeColor: themeColorCheck.checked
     property string cfg_textColor: "#FFFFFF"
     property string cfg_alignmentMode: "center"
     property alias cfg_showWeather: weatherCheck.checked
@@ -18,8 +19,6 @@ KCM.SimpleKCM {
     property alias cfg_showBattery: batteryCheck.checked
     property alias cfg_showMusicPulse: pulseCheck.checked
     property alias cfg_alwaysShowEq: alwaysEqCheck.checked
-    property alias cfg_mediaUseAccent: mediaAccentCheck.checked
-    property string cfg_mediaColor: "#38BDF8"
 
     Kirigami.FormLayout {
         QQC2.ComboBox {
@@ -46,25 +45,13 @@ KCM.SimpleKCM {
         QQC2.CheckBox { id: batteryCheck; Kirigami.FormData.label: "Batería:"; text: "Mostrar porcentaje (solo si hay batería)" }
         QQC2.CheckBox { id: pulseCheck; Kirigami.FormData.label: "Música:"; text: "Mostrar ecualizador encima del día" }
         QQC2.CheckBox { id: alwaysEqCheck; enabled: pulseCheck.checked; Kirigami.FormData.label: "Modo barra:"; text: "Mantener visible siempre (también sin música)" }
-        QQC2.CheckBox { id: mediaAccentCheck; enabled: pulseCheck.checked; Kirigami.FormData.label: "Color barra:"; text: "Usar color de acento del sistema" }
+        QQC2.CheckBox { id: themeColorCheck; Kirigami.FormData.label: "Color:"; text: "Adaptar automáticamente al tema / fondo" }
         RowLayout {
-            enabled: pulseCheck.checked && !mediaAccentCheck.checked
-            Kirigami.FormData.label: "Tono barra:"
-            QQC2.TextField { id: mediaColorField; implicitWidth: 100; text: cfg_mediaColor; onTextEdited: cfg_mediaColor = text }
-            Repeater {
-                model: ["#38BDF8", "#34D399", "#A855F7", "#F43F5E", "#FFFFFF"]
-                delegate: QQC2.ToolButton {
-                    implicitWidth: 26; implicitHeight: 26
-                    background: Rectangle { radius: 13; color: modelData; border.width: 1; border.color: "#64748B" }
-                    onClicked: cfg_mediaColor = modelData
-                }
-            }
-        }
-        RowLayout {
-            Kirigami.FormData.label: "Color texto:"
+            enabled: !themeColorCheck.checked
+            Kirigami.FormData.label: "Color único:"
             QQC2.TextField { id: colorField; implicitWidth: 100; text: cfg_textColor; onTextEdited: cfg_textColor = text }
             Repeater {
-                model: ["#FFFFFF", "#38BDF8", "#A855F7", "#34D399", "#F43F5E"]
+                model: ["#FFFFFF", "#0F172A", "#38BDF8", "#A855F7", "#34D399", "#F43F5E"]
                 delegate: QQC2.ToolButton {
                     implicitWidth: 26; implicitHeight: 26
                     background: Rectangle { radius: 13; color: modelData; border.width: 1; border.color: "#64748B" }

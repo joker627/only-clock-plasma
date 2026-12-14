@@ -17,7 +17,9 @@ PlasmoidItem {
     readonly property bool stencilStyle: Plasmoid.configuration.stencilStyle !== undefined ? Plasmoid.configuration.stencilStyle : true
     readonly property bool autoScale: Plasmoid.configuration.autoScale !== undefined ? Plasmoid.configuration.autoScale : true
     readonly property int manualDaySize: Plasmoid.configuration.dayScale || 68
-    readonly property color mainColor: Plasmoid.configuration.textColor || "#FFFFFF"
+    readonly property bool useThemeColor: Plasmoid.configuration.useThemeColor !== undefined ? Plasmoid.configuration.useThemeColor : true
+    readonly property color mainColor: useThemeColor ? Kirigami.Theme.textColor : (Plasmoid.configuration.textColor || "#FFFFFF")
+    readonly property color mediaBarColor: useThemeColor ? Kirigami.Theme.highlightColor : mainColor
     readonly property string alignMode: Plasmoid.configuration.alignmentMode || "center"
     readonly property bool showWeather: Plasmoid.configuration.showWeather !== undefined ? Plasmoid.configuration.showWeather : true
     readonly property bool showCityName: Plasmoid.configuration.showCityName !== undefined ? Plasmoid.configuration.showCityName : true
@@ -25,9 +27,6 @@ PlasmoidItem {
     readonly property bool showBattery: Plasmoid.configuration.showBattery !== undefined ? Plasmoid.configuration.showBattery : true
     readonly property bool alwaysShowEq: Plasmoid.configuration.alwaysShowEq || false
     readonly property bool showMusicPulse: Plasmoid.configuration.showMusicPulse !== undefined ? Plasmoid.configuration.showMusicPulse : true
-    readonly property color mediaBarColor: (Plasmoid.configuration.mediaUseAccent !== undefined ? Plasmoid.configuration.mediaUseAccent : true)
-        ? Kirigami.Theme.highlightColor
-        : (Plasmoid.configuration.mediaColor || "#38BDF8")
 
     property string dayText: ""
     property string shortDayText: ""
@@ -536,8 +535,8 @@ PlasmoidItem {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 4
                             radius: 2
-                            color: root.mediaBarColor
-                            opacity: 0.92
+                            color: root.mainColor
+                            opacity: 0.90
 
                             readonly property real envelope: Math.sin((index / (eqRow.barCount - 1)) * Math.PI) * 0.78 + 0.22
                             readonly property real wave: Math.abs(Math.sin(root.beatPhase * 1.4 + index * 0.75)) * 0.65
