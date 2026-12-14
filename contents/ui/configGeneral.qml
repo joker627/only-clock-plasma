@@ -17,6 +17,7 @@ KCM.SimpleKCM {
     property alias cfg_cityName: cityField.text
     property alias cfg_showBattery: batteryCheck.checked
     property alias cfg_showMusicPulse: pulseCheck.checked
+    property alias cfg_alwaysShowEq: alwaysEqCheck.checked
     property alias cfg_mediaUseAccent: mediaAccentCheck.checked
     property string cfg_mediaColor: "#38BDF8"
 
@@ -44,6 +45,7 @@ KCM.SimpleKCM {
         QQC2.TextField { id: cityField; enabled: weatherCheck.checked; Kirigami.FormData.label: "Ciudad (Open-Meteo):"; placeholderText: "Valledupar" }
         QQC2.CheckBox { id: batteryCheck; Kirigami.FormData.label: "Batería:"; text: "Mostrar porcentaje (solo si hay batería)" }
         QQC2.CheckBox { id: pulseCheck; Kirigami.FormData.label: "Música:"; text: "Mostrar ecualizador encima del día" }
+        QQC2.CheckBox { id: alwaysEqCheck; enabled: pulseCheck.checked; Kirigami.FormData.label: "Modo barra:"; text: "Mantener visible siempre (también sin música)" }
         QQC2.CheckBox { id: mediaAccentCheck; enabled: pulseCheck.checked; Kirigami.FormData.label: "Color barra:"; text: "Usar color de acento del sistema" }
         RowLayout {
             enabled: pulseCheck.checked && !mediaAccentCheck.checked

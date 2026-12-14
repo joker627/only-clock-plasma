@@ -23,6 +23,7 @@ PlasmoidItem {
     readonly property bool showCityName: Plasmoid.configuration.showCityName !== undefined ? Plasmoid.configuration.showCityName : true
     readonly property string cityName: Plasmoid.configuration.cityName || "Valledupar"
     readonly property bool showBattery: Plasmoid.configuration.showBattery !== undefined ? Plasmoid.configuration.showBattery : true
+    readonly property bool alwaysShowEq: Plasmoid.configuration.alwaysShowEq || false
     readonly property bool showMusicPulse: Plasmoid.configuration.showMusicPulse !== undefined ? Plasmoid.configuration.showMusicPulse : true
     readonly property color mediaBarColor: (Plasmoid.configuration.mediaUseAccent !== undefined ? Plasmoid.configuration.mediaUseAccent : true)
         ? Kirigami.Theme.highlightColor
@@ -49,12 +50,34 @@ PlasmoidItem {
 
     Mpris.Mpris2Model { id: mprisModel }
     readonly property var activePlayer: mprisModel.currentPlayer
+    property bool fallbackPlaying: false
+
     readonly property bool isMusicPlaying: {
         if (activePlayer && activePlayer.playbackStatus === Mpris.PlaybackStatus.Playing) return true;
         if (mprisModel.playbackStatus === Mpris.PlaybackStatus.Playing) return true;
-        return false;
+        return fallbackPlaying;
     }
+    readonly property bool shouldShowEq: root.showMusicPulse && (root.isMusicPlaying || root.alwaysShowEq)
     readonly property real playbackRate: (activePlayer && activePlayer.rate) ? activePlayer.rate : 1.0
+
+    Plasma5Support.DataSource {
+        id: mediaFallbackSource
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(sourceName, data) {
+            const out = (data["stdout"] || "").trim();
+            root.fallbackPlaying = (out.indexOf("Playing") !== -1);
+            disconnectSource(sourceName);
+        }
+    }
+
+    Timer {
+        interval: 1500
+        running: root.showMusicPulse && !root.alwaysShowEq
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: mediaFallbackSource.connectSource("playerctl -a status 2>/dev/null")
+    }
 
     Plasma5Support.DataSource {
         id: batterySource
@@ -494,7 +517,7 @@ PlasmoidItem {
 
                 Timer {
                     interval: 110
-                    running: root.showMusicPulse && root.isMusicPlaying && !root.inPanel
+                    running: root.shouldShowEq && !root.inPanel
                     repeat: true
                     onTriggered: root.beatPhase = (root.beatPhase + 0.55 * root.playbackRate) % (Math.PI * 2)
                 }
@@ -505,7 +528,7 @@ PlasmoidItem {
                     height: parent.height
                     readonly property int barCount: 15
                     spacing: Math.max(6, Math.floor((container.renderedDayWidth - (barCount * 4)) / (barCount - 1)))
-                    visible: root.showMusicPulse && root.isMusicPlaying
+                    visible: root.shouldShowEq
 
                     Repeater {
                         model: eqRow.barCount

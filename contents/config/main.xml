@@ -16,5 +16,6 @@
     <entry name="showMusicPulse" type="Bool"><default>true</default></entry>
     <entry name="mediaUseAccent" type="Bool"><default>true</default></entry>
     <entry name="mediaColor" type="String"><default>#38BDF8</default></entry>
+      <entry name="alwaysShowEq" type="Bool"><default>false</default></entry>
   </group>
 </kcfg>
